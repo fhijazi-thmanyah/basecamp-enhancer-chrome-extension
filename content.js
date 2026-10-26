@@ -454,7 +454,12 @@
   const reactionsSig = () => settings.reactionEmojis.join(" ");
 
   // A .bce-reactions span of quick-boost buttons for the current emoji set.
-  function buildReactionBar() {
+  // `custom` adds a trailing "+" that opens Basecamp's own custom-boost form:
+  // a hover bar needs it because the lifted "…" menu drops `.chat-line-reactions`
+  // (the native reaction row that held the "+"), so a record's hover bar had no
+  // way to boost anything but the preset emoji. Standalone .boosts bars sit
+  // next to the native "+" already and don't get one.
+  function buildReactionBar(custom) {
     const bar = document.createElement("span");
     bar.className = "bce-reactions";
     bar.dataset.sig = reactionsSig();
@@ -467,6 +472,15 @@
       btn.setAttribute("aria-label", "React " + emoji);
       bar.appendChild(btn);
     }
+    if (custom) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "bce-react-btn bce-react-custom";
+      more.textContent = "+";
+      more.title = "Custom boost…";
+      more.setAttribute("aria-label", "Custom boost");
+      bar.appendChild(more);
+    }
     return bar;
   }
 
@@ -476,7 +490,7 @@
     let bar = parent.querySelector(":scope > .bce-reactions");
     if (bar && bar.dataset.sig === reactionsSig()) return; // already up to date
     if (bar) bar.remove(); // emoji set changed → rebuild
-    bar = buildReactionBar();
+    bar = buildReactionBar(lead); // lead = the hover bar
     if (lead) parent.insertBefore(bar, parent.firstChild); else parent.appendChild(bar);
   }
 
@@ -578,7 +592,12 @@
     // Hover-bar buttons sit outside `.boosts`; resolve it via the record.
     const rec = btn.closest("[data-bce-rec]");
     const container = (rec && rec.querySelector(".boosts")) || btn.closest(".boosts");
-    if (container) sendBoost(container, btn.dataset.emoji, btn);
+    if (!container) return;
+    // "+" = click the record's native new-boost link, so Basecamp's own Turbo
+    // opens its custom-boost form in place (a DOM click crosses the isolated
+    // world; window.Turbo does not — see applyBoostResponse).
+    if (btn.classList.contains("bce-react-custom")) container.querySelector(".boosts__new-boost")?.click();
+    else sendBoost(container, btn.dataset.emoji, btn);
   }, true);
 
   // ---- Feature 4: hover bar (reactions + full action menu) --------------

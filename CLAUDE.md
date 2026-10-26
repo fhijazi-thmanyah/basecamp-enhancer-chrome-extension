@@ -75,6 +75,8 @@ Content script (`content.js`, one IIFE) + background service worker (`background
 
 `node tests/runway_test.mjs` — suggested-replies page matching (no deps). `./scripts/runway-harness.sh [--shot out.png]` — renders the REAL `content.js`/`styles.css` in headless Chrome on a mock Basecamp page (`tests/harness/`) against a `chrome.*` stub playing HQ, and clicks through Edit/Revise/Send/Reject + the panel; the closest thing to a live test without reloading the unpacked extension. It is what caught the `document.body`-is-null crash (HQ answering before `<body>` at `document_start`) and the pre-existing `pageIsDark` false-dark (no opaque background yet ⇒ `rgba(0,0,0,0)` read as luminance 0).
 
+`tests/harness/boosts.html` (served like the runway harness) — the hover bar's **"+" custom boost** (v1.26.3): `buildReactionBar(custom)` adds it to hover bars only, and the click handler clicks the record's native `.boosts__new-boost` so Basecamp's own Turbo opens its custom-boost form. Hover bars need it because `fillHoverMenu` drops `.chat-line-reactions` (the native row that held the "+"); standalone `.boosts` bars already sit next to the native one.
+
 `node tests/ghstatus_test.mjs` — GitHub link status: URL canonicalization, state mapping, background batching/cache (stubbed fetch); `GH_TOKEN=$(gh auth token) node tests/ghstatus_test.mjs` adds live api.github.com checks. Visual: `tests/harness/ghstatus.html` (every state, served like the runway harness with `stub.js`'s `ghStatus` fixtures).
 
 `node tests/ccprompt_test.mjs` — no deps, exits non-zero on failure. Asserts the launcher

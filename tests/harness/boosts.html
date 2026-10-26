@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Boosts</title>
+<link rel="stylesheet" href="/ext/styles.css">
+<script src="/stub.js"></script><script src="/ext/content.js"></script></head>
+<body style="background:#fff;font-family:sans-serif">
+<!-- The hover bar's "+" must open Basecamp's OWN custom-boost form, i.e. click the
+     record's native .boosts__new-boost link. Served like runway.html (see scripts/runway-harness.sh). -->
+<main style="width:700px;margin:80px auto">
+ <article class="thread-entry recording" id="__recording_333"><div class="formatted_content">comment</div>
+  <div class="boosts"><a class="boosts__new-boost" href="/4149173/buckets/1/boosts/new?boost%5Bboostable_gid%5D=Z2lkOi8vYmMzL1JlY29yZGluZy8zMzM">+</a></div></article>
+</main>
+<pre id="out"></pre>
+<script>
+const out = (k, v) => { document.getElementById("out").textContent += k + "=" + JSON.stringify(v) + "\n"; };
+const q = (s) => document.querySelector(s);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let nativeClicks = 0;
+q(".boosts__new-boost").addEventListener("click", (e) => { e.preventDefault(); nativeClicks++; });
+window.addEventListener("load", async () => {
+  await wait(800);
+  const plus = q(".bce-hoverbar .bce-react-custom");
+  out("hoverBarHasCustom", !!plus);
+  out("standaloneHasNoCustom", !q(".boosts .bce-react-custom"));
+  q(".bce-anchor .formatted_content").dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  await wait(50);
+  out("customVisible", !!plus && plus.getBoundingClientRect().width > 0 && getComputedStyle(q(".bce-hoverbar")).visibility !== "hidden");
+  plus?.click(); await wait(50);
+  out("nativeNewBoostClicked", nativeClicks === 1);
+  out("noPresetPosted", !window.__log.some((m) => m.type === "boost"));
+  out("DONE", true);
+});
+</script></body></html>
