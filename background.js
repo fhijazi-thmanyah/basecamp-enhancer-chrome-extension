@@ -138,17 +138,18 @@ const HANDLERS = {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url: String(msg.url || "") }),
   }),
-  // A runway button: {action: send|edit|revise|reject, file, body?, instruction?}.
-  // Only these four — the extension never gets HQ's job/autosend controls.
+  // A runway button: {action: send|edit|revise|reject|posted, file, body?, html?, instruction?}.
+  // Only these five — the extension never gets HQ's job/autosend controls.
+  // `posted` = Faris sent the draft himself from Basecamp's composer: HQ archives it.
   hqAction: (msg) => {
     const p = msg.payload || {};
-    if (!["send", "edit", "revise", "reject"].includes(p.action)) {
+    if (!["send", "edit", "revise", "reject", "posted"].includes(p.action)) {
       return Promise.resolve({ ok: false, error: "action not allowed from the page" });
     }
     return hqCall("/api/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: p.action, file: p.file, body: p.body, instruction: p.instruction }),
+      body: JSON.stringify({ action: p.action, file: p.file, body: p.body, html: p.html, instruction: p.instruction }),
     });
   },
   // Kill a worker (HQ refuses non-hq-* sessions server-side)

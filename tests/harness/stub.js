@@ -4,11 +4,17 @@ Object.defineProperty(document, "visibilityState", { get: () => "hidden" });
 window.__log = [];
 const drafts = [
   { file: "a.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/1/messages/222#__recording_333", project: null, age: "2h",
-    body: "هلا محمود، تمام نمشي بحل Databricks + Metabase\n\n- الجدول جاهز\n- باقي الداشبورد" },
-  { file: "b.md", kind: "chat", target: "10184496423", project: "48437449", age: "3d", body: "هلا محمد، رح اخلص قبل نهاية المهلة ان شاء الله" },
-  { file: "c.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/9/card_tables/cards/777", project: null, age: "5d", body: "unrelated card reply" },
+    body: "هلا محمود، تمام نمشي بحل Databricks + Metabase\n\n- الجدول جاهز\n- باقي الداشبورد",
+    html: '<p dir="auto">هلا <bc-attachment sgid="SG1" content-type="application/vnd.basecamp.mention"></bc-attachment> تمام</p><ul dir="auto"><li>الجدول جاهز</li></ul>' },
+  { file: "b.md", kind: "chat", target: "10184496423", project: "48437449", age: "3d", body: "هلا محمد، رح اخلص قبل نهاية المهلة ان شاء الله", html: '<p dir="auto">هلا محمد، رح اخلص</p>' },
+  { file: "c.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/9/card_tables/cards/777", project: null, age: "5d", body: "unrelated card reply", html: "<p>unrelated card reply</p>" },
+  { file: "0.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/1/messages/222", project: null, age: "9d", body: "older draft, same thread", html: "<p>older</p>" },
 ];
-const ph = new Proxy(function () {}, { get: () => ph, apply: () => ph });
+window.__events = []; // posthog.capture calls: the training-signal events under test
+const ph = new Proxy(function () {}, {
+  get: (_, k) => (k === "capture" ? (e, props) => window.__events.push({ e, ...props }) : ph),
+  apply: () => ph,
+});
 window.posthog = ph;
 window.chrome = {
   runtime: {
@@ -28,13 +34,18 @@ window.chrome = {
       }
       if (msg.type === "hqDraft") {
         // HQ's worker "parks" a draft for this thread a moment later
-        setTimeout(() => drafts.push({ file: "d.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/1/messages/222", project: null, age: "0m", body: "مسودة جديدة" }), 1000);
+        setTimeout(() => drafts.push({ file: "d.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/1/messages/222", project: null, age: "0m", body: "مسودة جديدة", html: "<p>مسودة جديدة</p>" }), 1000);
         return { ok: true, session: "hq-draft-reply-messages-222-1", reused: false };
       }
       if (msg.type === "hqAction") {
         const p = msg.payload;
-        if (p.action === "send" || p.action === "reject") { const i = drafts.findIndex((d) => d.file === p.file); drafts.splice(i, 1); }
-        return { ok: true, body: p.action === "edit" ? p.body : "revised: " + p.instruction };
+        if (["send", "reject", "posted"].includes(p.action)) { const i = drafts.findIndex((d) => d.file === p.file); drafts.splice(i, 1); }
+        if (p.action === "revise" && p.instruction === "async") { // the author session revises later
+          setTimeout(() => { const d = drafts.find((x) => x.file === p.file); d.body = "author rewrite"; d.html = "<p>author rewrite</p>"; }, 300);
+          return { ok: true, author: "thmanyah-metrics" };
+        }
+        if (p.action === "revise") return { ok: true, body: "revised: " + p.instruction, html: "<p>revised: " + p.instruction + "</p>" };
+        return { ok: true, body: p.body, html: p.html };
       }
       return { ok: true, workers: [] };
     },

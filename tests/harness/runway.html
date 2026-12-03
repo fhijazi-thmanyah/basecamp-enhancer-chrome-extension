@@ -1,76 +1,109 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Test message</title>
 <link rel="stylesheet" href="/ext/styles.css">
-<script src="/stub.js"></script><script src="/ext/content.js"></script></head>
+<script src="/stub.js"></script><script src="/ext/editor-bridge.js"></script><script src="/ext/content.js"></script></head>
 <body style="background:#fff;font-family:sans-serif">
 <main class="perma" style="width:700px;margin:0 auto">
  <h1>رسالة اختبار</h1>
  <article class="thread-entry recording" id="__recording_333"><div class="formatted_content">فارس، نقدر نعتمد Databricks بدل Accounts add-on؟</div></article>
  <article class="thread-entry recording" id="__recording_334"><div class="formatted_content">another comment</div></article>
- <article class="thread-entry thread-entry--form">[comment composer]</article>
+ <article class="thread-entry thread-entry--form"><form id="cform" onsubmit="event.preventDefault()"><input type="hidden" id="ci"><trix-editor contenteditable="true" input="ci" style="display:block;min-height:40px;border:1px solid #ccc"></trix-editor><button>Add this comment</button></form></article>
 </main>
 <turbo-frame src="/4149173/my/sidebar/circles/48437449" style="position:fixed;right:10px;bottom:10px;width:360px;height:420px;border:1px solid #999;background:#fff;display:block">
  <!-- real Basecamp shape (verified live 2026-10-12): a grid room whose lines are a column-REVERSE bc-infinite-page -->
- <bc-chat-room class="chat__room" style="height:100%;display:grid;grid-template-rows:auto 1fr auto"><header class="chat__header">ping</header><bc-infinite-page class="chat__lines" style="display:flex;flex-direction:column-reverse;overflow:auto;min-height:0"><bc-grouped-dates style="display:block"><div style="padding:8px">محمد: قديم</div><div style="padding:8px">محمد: تذكير بموعد أناناس</div></bc-grouped-dates></bc-infinite-page><footer class="chat__footer" style="display:flex;flex-direction:column"><div class="chat__typing-status"></div><div class="chat__container">[composer]</div></footer></bc-chat-room>
+ <bc-chat-room class="chat__room" style="height:100%;display:grid;grid-template-rows:auto 1fr auto"><header class="chat__header">ping</header><bc-infinite-page class="chat__lines" style="display:flex;flex-direction:column-reverse;overflow:auto;min-height:0"><bc-grouped-dates style="display:block"><div style="padding:8px">محمد: قديم</div><div style="padding:8px">محمد: تذكير بموعد أناناس</div></bc-grouped-dates></bc-infinite-page><footer class="chat__footer" style="display:flex;flex-direction:column"><div class="chat__typing-status"></div><div class="chat__container"><form class="chat__form" onsubmit="event.preventDefault()"><lexxy-editor name="content"><div class="lexxy-editor__content" contenteditable="true">his own unsent text</div></lexxy-editor></form></div></footer></bc-chat-room>
 </turbo-frame>
 <pre id="out"></pre>
 <script>
+// a stand-in for Trix's page-world API (editor-bridge.js calls el.editor.loadHTML)
+document.querySelectorAll("trix-editor").forEach((el) => {
+  const inp = document.getElementById(el.getAttribute("input"));
+  inp.value = el.innerHTML;
+  el.editor = { loadHTML: (h) => { el.innerHTML = h.replace(/<bc-attachment[^>]*><\/bc-attachment>/g, "<figure>محمود</figure>"); inp.value = h; },
+                setSelectedRange: () => {}, getDocument: () => ({ getLength: () => 1 }) };
+  el.addEventListener("input", () => { inp.value = el.innerHTML; });
+});
+// a stand-in for Lexxy: `value` is a page-world property; mention chips need `content`
+document.querySelectorAll("lexxy-editor").forEach((el) => {
+  Object.defineProperty(el, "value", { set(h) { el.querySelector(".lexxy-editor__content").innerHTML = h; } });
+});
 const out = (k, v) => { document.getElementById("out").textContent += k + "=" + JSON.stringify(v) + "\n"; };
 const q = (s) => document.querySelector(s);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const ev = (name) => window.__events.filter((x) => x.e === name);
+const btn = (c, t) => [...c.querySelectorAll("button")].find((b) => b.textContent.startsWith(t));
 window.addEventListener("load", async () => {
   await wait(800);
+  const ed = q("main trix-editor");
   out("slotBeforeForm", q(".bce-rw-slot")?.nextElementSibling?.classList.contains("thread-entry--form"));
-  out("inlineCards", document.querySelectorAll(".bce-rw-slot > .bce-rw").length);
-  out("inlineTo", q(".bce-rw-slot .bce-rw__to")?.textContent);
+  out("oneBarDespiteTwoDrafts", document.querySelectorAll("main .bce-rw-slot > .bce-rw").length === 1 && q("main .bce-rw").dataset.file === "a.md");
+  out("composerHoldsRichDraft", ed.innerHTML.includes("<ul") && ed.innerHTML.includes("<figure>"));
+  out("composerPurpleWhileSuggested", ed.classList.contains("bce-rw-filled") && getComputedStyle(ed).outlineColor === "rgb(124, 92, 214)");
+  out("hiddenInputHasMentionChip", q("#ci").value.includes("vnd.basecamp.mention"));
+  out("loadedEvent", ev("rw_suggestion_loaded").map((x) => x.file));
   out("replytoMarked", q("#__recording_333").classList.contains("bce-rw-replyto"));
-  out("chatCards", document.querySelectorAll(".chat__footer > .bce-rw-slot > .bce-rw").length);
   out("chatAboveComposer", q(".chat__footer > .bce-rw-slot")?.nextElementSibling?.classList.contains("chat__container"));
   out("chatNotInLines", !q(".chat__lines .bce-rw"));
-  { const c = q(".chat__footer .bce-rw")?.getBoundingClientRect(), l = q(".chat__lines").getBoundingClientRect(), k = q(".chat__container").getBoundingClientRect();
-    out("chatVisibleBetweenLinesAndComposer", !!c && c.top >= l.bottom - 1 && c.bottom <= k.top + 1 && c.height > 0); }
+  out("chatOwnTextKept", q(".chat__footer .lexxy-editor__content").textContent === "his own unsent text");
+  out("chatOffersPut", !!btn(q(".chat__footer .bce-rw"), "⬇"));
   out("fab", q(".bce-rwfab")?.textContent);
-  { const c = q(".bce-rw-slot .bce-rw"), more = c.querySelector(".bce-rw__more");
-    out("longClamped", c.classList.contains("bce-rw--clamped") && !more.hidden);
-    out("clampHeightLe3Lines", c.querySelector(".bce-rw__body").clientHeight <= 3 * 21 + 2);
-    more.click(); out("expanded", c.classList.contains("bce-rw--open") && more.textContent.startsWith("less"));
-    more.click(); out("collapsed", !c.classList.contains("bce-rw--open"));
-    out("shortNoToggle", q(".chat__footer .bce-rw .bce-rw__more").hidden); }
   if (location.hash === "#shot") { q(".bce-rwfab").click(); await wait(300); return; }
   q(".bce-rwfab").click(); await wait(200);
-  out("panelCards", document.querySelectorAll(".bce-rwpanel .bce-rw").length);
-  out("panelFirstIsHere", q(".bce-rwpanel .bce-rw").dataset.file);
+  out("panelRowsAreLinks", [...document.querySelectorAll(".bce-rwpanel .bce-rw")].every((r) => r.tagName === "A" && !r.querySelector("button")));
   q(".bce-rwfab").click(); await wait(100);
-  out("panelClosed", !q(".bce-rwpanel"));
-  const card = q(".bce-rw-slot .bce-rw");
-  const btn = (c, t) => [...c.querySelectorAll("button")].find((b) => b.textContent.startsWith(t));
-  btn(card, "Edit").click();
-  out("editorShown", !card.querySelector(".bce-rw__edit").hidden);
-  card.querySelector(".bce-rw__edit").value = "نص معدل";
-  btn(card, "Save").click(); await wait(100);
-  out("bodyAfterEdit", card.querySelector(".bce-rw__body").textContent);
-  out("editPayload", window.__log.filter((m) => m.type === "hqAction").pop().payload);
-  card.querySelector(".bce-rw__rev").value = "اختصرها";
-  btn(card, "✨").click(); await wait(100);
-  out("bodyAfterRevise", card.querySelector(".bce-rw__body").textContent);
-  btn(card, "Send").click();
-  out("armed", btn(card, "Confirm") ? true : false);
-  out("noSendYet", !window.__log.some((m) => m.payload && m.payload.action === "send"));
-  btn(card, "Confirm").click(); await wait(100);
-  out("sent", window.__log.filter((m) => m.type === "hqAction").pop().payload);
-  out("inlineAfterSend", document.querySelectorAll(".bce-rw-slot .bce-rw").length);
-  out("emptyBarShown", q("main .bce-rw-empty")?.textContent);
-  out("emptyBarBeforeForm", q("main .bce-rw-slot")?.nextElementSibling?.classList.contains("thread-entry--form"));
-  const cc = q(".chat__footer .bce-rw");
-  btn(cc, "Reject").click(); await wait(100);
-  out("chatAfterReject", document.querySelectorAll(".chat__footer .bce-rw").length);
-  out("fabAfter", q(".bce-rwfab")?.textContent);
+
+  // edit in the composer -> one debounced "edited" event with before/after
+  ed.innerHTML = ed.innerHTML.replace("تمام", "تمام جدا");
+  ed.dispatchEvent(new Event("input"));
+  await wait(3300);
+  const e1 = ev("rw_suggestion_edited")[0];
+  out("editedEvent", !!e1 && e1.before_text.includes("تمام") && e1.after_text.includes("تمام جدا") && !e1.before_text.includes("جدا"));
+
+  // revise: saves his edits first (edit with the composer HTML), then reloads the box
+  const bar = q("main .bce-rw");
+  bar.querySelector(".bce-rw__rev").value = "اختصرها";
+  btn(bar, "✨").click(); await wait(300);
+  const acts = window.__log.filter((m) => m.type === "hqAction").map((m) => m.payload.action);
+  out("reviseSavedEditsFirst", acts.slice(-2));
+  out("composerAfterRevise", ed.textContent);
+  out("revisedEvent", ev("rw_suggestion_revised").map((x) => [x.before_text.includes("جدا"), x.after_text]));
+
+  // revise routed to the draft's author session: async, the box reloads on the next poll
+  bar.querySelector(".bce-rw__rev").value = "async";
+  btn(bar, "✨").click(); await wait(200);
+  out("asyncReviseNote", bar.querySelector(".bce-rw__msg").textContent.startsWith("sent to thmanyah-metrics"));
+  await wait(400); document.dispatchEvent(new Event("visibilitychange")); await wait(700);
+  out("asyncReviseReloaded", ed.textContent);
+  out("asyncRevisedEvent", ev("rw_suggestion_revised").filter((x) => x.by_author).map((x) => x.after_text));
+
+  // native send: the form submits -> posted to HQ + sent event, bar gone
+  ed.innerHTML = "<p>author rewrite 👍</p>"; ed.dispatchEvent(new Event("input"));
+  q("#cform").requestSubmit(); await wait(200);
+  const posted = window.__log.filter((m) => m.type === "hqAction").pop().payload;
+  out("postedToHQ", [posted.action, posted.file, posted.html.includes("👍")]);
+  const s1 = ev("rw_suggestion_sent")[0];
+  out("sentEvent", s1 && [s1.original_text, s1.final_text, s1.edited, s1.revisions]);
+  out("purpleGoneAfterSend", !ed.classList.contains("bce-rw-filled"));
+  out("noOldBarAfterSend", !q('main .bce-rw[data-file="a.md"]'));
+  await wait(100);
+  out("olderDraftNotAutoFilled", q("main .bce-rw")?.dataset.file === "0.md" && !ed.textContent.includes("older") && !!btn(q("main .bce-rw"), "⬇"));
+
+  // chat: put the suggestion over his own text, then reject -> box cleared
+  btn(q(".chat__footer .bce-rw"), "⬇").click(); await wait(200);
+  out("chatLoaded", q(".chat__footer .lexxy-editor__content").textContent);
+  out("chatLoadedEventKeepsReplaced", ev("rw_suggestion_loaded").find((x) => x.file === "b.md")?.replaced_text);
+  // Enter in the @-picker (box keeps its text) is NOT a send...
+  const cbox = q(".chat__footer .lexxy-editor__content");
+  cbox.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await wait(500);
+  out("enterWithoutSendIgnored", !ev("rw_suggestion_sent").some((x) => x.file === "b.md"));
+  // ...Enter that empties the box ~1.5s later (Basecamp posted the line) is
+  cbox.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await wait(1500); cbox.innerHTML = ""; await wait(400);
+  const s2 = ev("rw_suggestion_sent").find((x) => x.file === "b.md");
+  out("chatEnterSend", s2 && [s2.final_text, s2.edited]);
+  out("chatPostedToHQ", window.__log.filter((m) => m.type === "hqAction").pop().payload.file);
+  // reject the remaining (older) comment draft from its bar
+  btn(q("main .bce-rw"), "Reject").click(); await wait(200);
+  out("rejectedEvent", ev("rw_suggestion_rejected").map((x) => x.file));
   out("chatEmptyBar", q(".chat__footer .bce-rw-empty")?.textContent);
-  q("main .bce-rw-empty__btn").click(); await wait(200);
-  out("draftReq", window.__log.filter((m) => m.type === "hqDraft").pop());
-  out("drafting", q("main .bce-rw-empty")?.textContent);
-  await wait(6000);
-  out("landedCard", q("main .bce-rw-slot > .bce-rw .bce-rw__body")?.textContent);
-  out("emptyGone", !q("main .bce-rw-empty"));
   out("DONE", true);
 });
 </script></body></html>

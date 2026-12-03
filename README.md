@@ -54,7 +54,7 @@ Only needed if the `cc-launcher` PostHog feature flag is enabled for your accoun
 
 If the extension can't reach the backend, the launch popover shows this same command inline.
 
-**Suggested replies** (same flag, its own popup toggle) show Claude's drafted replies on the thread they answer, with Send / Edit / ✨Revise / Reject, plus a bottom-left "💬 N suggested replies" pill listing all of them. They need the full HQ app on top of cc-tmux-api (its `/api/runway` + `/api/action` routes); against a bare cc-tmux-api the pill shows "HQ ⚠" and nothing else changes.
+**Suggested replies** (same flag, its own popup toggle) put Claude's drafted reply (one per thread, the newest) straight into Basecamp's own comment / ping / chat composer as rich text with real @mention chips: edit it there and send it with Basecamp's own button or Enter. A slim bar above the composer keeps ✨Revise / ↺ Reset / Reject, and never overwrites text you already typed (it offers "⬇ Put it in the composer" instead). A bottom-left "💬 N suggested replies" pill links to every thread with a pending draft. Load/edit/revise/send/reject events (with the before/after text) go to PostHog to improve the drafts. They need the full HQ app on top of cc-tmux-api (its `/api/runway` + `/api/action` routes); against a bare cc-tmux-api the pill shows "HQ ⚠" and nothing else changes.
 
 ## Safari
 

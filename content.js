@@ -1542,80 +1542,185 @@
     return hqSend({ type: "hqAction", payload });
   }
 
-  // One card component, used inline AND in the panel. Keyed by draft file;
-  // `data-sig` = the body, so a re-render only touches a card whose draft
-  // actually changed, and never one with an open editor or a running action.
-  function rwCard(d, inPanel) {
-    const card = ccEl("div", "bce-rw");
-    card.dataset.file = d.file;
-    const head = ccEl("div", "bce-rw__head");
-    head.append(ccEl("span", "bce-rw__tag", "💬 Suggested reply"), ccEl("span", "bce-rw__age", d.age + " ago"));
-    const to = ccEl("div", "bce-rw__to");
-    const cid = rwCommentId(d);
-    if (inPanel) {
-      const a = ccEl("a", "", "↩ " + rwTitle(d));
-      a.href = rwUrl(d) || "#";
-      a.dir = "auto";
-      to.append(d.kind === "chat" ? "posts into chat: " : "new comment on: ", a);
-    } else if (d.kind === "chat") {
-      to.textContent = "↩ posts as a new line in this chat";
-    } else if (cid) {
-      to.textContent = "↩ replies to the highlighted comment";
-    } else {
-      to.textContent = "↩ posts as a new comment on this thread";
+  // ---- the draft lives IN Basecamp's own composer (v1.27.0) ---------------
+  // One suggestion per conversation (the newest draft). HQ renders it to rich
+  // HTML with mentions as real chips, and it is loaded into the native editor
+  // (editor-bridge.js, page world), so Faris edits it where he types and sends
+  // it with Basecamp's own button/Enter. A slim bar above the composer keeps
+  // Revise / Reset / Reject. Load, edit, revise, reset, send and reject all go
+  // to PostHog with the before/after text: that pairing is the training signal
+  // for better drafts. A send from the composer tells HQ (`posted`), which
+  // archives the draft as .sent with the final text and the original in meta.
+  const RW_EDITOR = "trix-editor, lexxy-editor, [contenteditable='true']";
+  const rwState = new Map(); // draft file -> {ed, html, original, last, at, edits, revisions, done}
+  const rwRepliedHere = new Set(); // convoKeys he replied on in this tab: never auto-fill again
+  const rwNewest = (ds) => ds.reduce((a, d) => (!a || d.file > a.file ? d : a), null);
+  const rwEd = (host) => host && (host.matches(RW_EDITOR) ? host : host.querySelector(RW_EDITOR));
+  // The editable root: Lexxy wraps a contenteditable .lexxy-editor__content
+  // (its toolbar sits beside it); Trix IS the contenteditable.
+  const rwRoot = (ed) => ed.querySelector(".lexxy-editor__content") || ed;
+  const RW_BLOCK = /^(P|DIV|LI|UL|OL|H[1-6]|BLOCKQUOTE|PRE|FIGURE)$/;
+  // Plain text for the before/after events: one line per block, a mention chip
+  // as "@Name" (its rendered markup would otherwise split the sentence).
+  function rwText(ed) {
+    const walk = (n) => {
+      if (n.nodeType === 3) return n.data;
+      if (n.nodeType !== 1) return "";
+      if (n.tagName === "BR") return "\n";
+      if (n.matches('bc-attachment[content-type*="mention"], figure[data-content-type*="mention"]')) {
+        const who = (n.querySelector("[title]")?.getAttribute("title") || n.textContent).split(",")[0];
+        return "@" + who.replace(/\s+/g, " ").trim();
+      }
+      const inner = [...n.childNodes].map(walk).join("");
+      return n.tagName === "LI" ? "\n- " + inner : RW_BLOCK.test(n.tagName) ? "\n" + inner : inner;
+    };
+    return walk(rwRoot(ed)).replace(/\u00a0/g, " ").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  // What the form will submit (Lexxy is form-associated, so FormData sees its
+  // value even from the isolated world; Trix mirrors into a hidden input).
+  function rwHtml(ed) {
+    const f = ed.closest("form"), name = ed.getAttribute("name");
+    const v = f && name ? new FormData(f).get(name) : null;
+    if (typeof v === "string") return v;
+    const id = ed.getAttribute("input");
+    const inp = id && document.getElementById(id);
+    return inp ? inp.value : rwRoot(ed).innerHTML;
+  }
+  const rwProps = (d, s, extra) => ({ file: d.file, kind: d.kind, target: d.target, url: d.url,
+                                      original_text: s.original, edits: s.edits, revisions: s.revisions, ...extra });
+
+  // Load `html` into `ed` and (re)baseline the state once the editor rendered.
+  function rwLoad(d, ed, html) {
+    ed.setAttribute("data-bce-load", html);
+    ed.dispatchEvent(new Event("bce-editor-load"));
+    let s = rwState.get(d.file);
+    if (!s || s.ed !== ed) {
+      s = { ed, edits: 0, revisions: 0, at: Date.now(), done: false };
+      rwState.set(d.file, s);
+      rwWatch(d, s);
     }
-    const quoted = cid && !inPanel && document.getElementById("__recording_" + cid);
+    s.html = html;
+    ed.classList.toggle("bce-rw-filled", !!html); // purple: this box holds Claude's suggestion
+    // the bridge may fetch mention chips first; baseline once it says loaded
+    return new Promise((ok) => {
+      const t0 = Date.now();
+      const done = () => (ed.getAttribute("data-bce-loaded") || Date.now() - t0 > 4000
+        ? setTimeout(() => { s.original = s.last = rwText(ed); ok(s); }, 80) : setTimeout(done, 50));
+      done();
+    });
+  }
+
+  // Edits: one event per pause in typing (3 s), carrying the text before and after.
+  function rwWatch(d, s) {
+    let t = 0;
+    const changed = () => {
+      if (!s.done) s.ed.classList.toggle("bce-rw-filled", !!rwText(s.ed));
+      clearTimeout(t);
+      t = setTimeout(() => {
+        if (s.done || !s.ed.isConnected) return;
+        const now = rwText(s.ed);
+        if (now === s.last) return;
+        s.edits++;
+        tele("rw_suggestion_edited", rwProps(d, s, { before_text: s.last, after_text: now }));
+        s.last = now;
+      }, 3000);
+    };
+    for (const ev of ["input", "trix-change", "lexxy:change"]) s.ed.addEventListener(ev, changed);
+  }
+
+  function rwSent(d, s, snap) {
+    if (s.done) return;
+    s.done = true;
+    rwRepliedHere.add(convoKey(rwUrl(d) || d.url || ""));
+    const { text, html } = snap || { text: rwText(s.ed), html: rwHtml(s.ed) };
+    s.ed.classList.remove("bce-rw-filled");
+    tele("rw_suggestion_sent", rwProps(d, s, { final_text: text, final_html: html,
+      edited: text !== s.original, ms_to_send: Date.now() - s.at }));
+    rwAction({ action: "posted", file: d.file, html }).then((r) => {
+      if (!r.ok) return;
+      rwDrafts = rwDrafts.filter((x) => x.file !== d.file);
+      applyRunway();
+    });
+  }
+
+  // Native send = the composer's form submits (button, Ctrl+Enter) or, in a
+  // chat, a plain Enter. Read the text synchronously: Basecamp clears the editor
+  // right after.
+  let rwSendHooked = false;
+  function rwHookSend() {
+    if (rwSendHooked) return;
+    rwSendHooked = true;
+    const each = (hit) => { for (const [file, s] of rwState) {
+      const d = rwDrafts.find((x) => x.file === file);
+      if (d && !s.done && s.ed.isConnected && hit(s.ed) && rwText(s.ed)) rwSent(d, s);
+    } };
+    document.addEventListener("submit", (e) => each((ed) => e.target.contains(ed)), true);
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+      for (const [file, s] of rwState) {
+        if (s.done || !s.ed.contains(e.target) || !s.ed.closest(".chat__footer")) continue;
+        const text = rwText(s.ed), html = rwHtml(s.ed);
+        if (!text) continue;
+        // a chat send empties the box; Enter that picked a mention does not
+        // Basecamp clears it ~1.2s later (after the POST), so poll for up to 8s
+        const t0 = Date.now();
+        const iv = setInterval(() => {
+          const d = rwDrafts.find((x) => x.file === file);
+          if (!d || s.done) return clearInterval(iv);
+          if (!rwText(s.ed)) { clearInterval(iv); rwSent(d, s, { text, html }); }
+          else if (Date.now() - t0 > 8000) clearInterval(iv);
+        }, 200);
+      }
+    }, true);
+  }
+
+  // The bar above a composer for draft `d`; `host` holds the editor.
+  function rwBar(slot, d, host) {
+    let bar = slot.querySelector(":scope > .bce-rw");
+    if (bar && bar.dataset.file !== d.file) { bar.remove(); bar = null; }
+    const ed = rwEd(host);
+    let s = rwState.get(d.file);
+    // fill once per tab: never over his own text, never twice into one editor
+    if (ed && !(s && s.ed === ed) && !rwText(ed) && !rwRepliedHere.has(convoKey(rwUrl(d) || d.url || ""))) {
+      rwLoad(d, ed, d.html).then((st) => tele("rw_suggestion_loaded", rwProps(d, st, { original_html: d.html })));
+      s = rwState.get(d.file);
+    } else if (s && s.ed === ed && !s.done && d.html !== s.html && rwText(ed) === s.last) {
+      // HQ rewrote the draft (the author's revision, the reconciler) and he has not typed since
+      const pend = s.pendingRevise;
+      s.pendingRevise = null;
+      rwLoad(d, ed, d.html).then((st) => {
+        if (!pend) return;
+        st.revisions++;
+        tele("rw_suggestion_revised", rwProps(d, st, { instruction: pend.instruction, before_text: pend.before, after_text: st.original, by_author: true }));
+        const m = slot.querySelector(":scope > .bce-rw .bce-rw__msg");
+        if (m) m.textContent = "";
+      });
+    }
+    const inBox = !!(s && s.ed === ed && ed);
+    if (bar && bar.dataset.inbox === String(inBox)) return;
+    if (!bar) { bar = ccEl("div", "bce-rw bce-rw--bar"); slot.append(bar); }
+    bar.dataset.file = d.file;
+    bar.dataset.inbox = String(inBox);
+    bar.textContent = "";
+
+    const head = ccEl("div", "bce-rw__head");
+    head.append(ccEl("span", "bce-rw__tag", "💬 Claude's suggestion"), ccEl("span", "bce-rw__age", d.age + " ago"),
+                ccEl("span", "bce-rw__age", inBox ? "· in the box below, edit and send as usual" : ""));
+    const cid = rwCommentId(d);
+    const quoted = cid && document.getElementById("__recording_" + cid);
     if (quoted) {
-      const q = ccEl("button", "bce-rw__quote", (quoted.querySelector(".formatted_content")?.textContent || "").trim().slice(0, 160) + "…");
+      const q = ccEl("button", "bce-rw__quote", "↩ " + (quoted.querySelector(".formatted_content")?.textContent || "").trim().slice(0, 120) + "…");
       q.type = "button";
       q.dir = "auto";
       q.title = "Jump to the comment this answers";
       q.addEventListener("click", () => rwFlash(quoted));
-      to.append(q);
+      head.append(q);
     }
-    const body = ccEl("div", "bce-rw__body");
-    body.dir = "auto";
-    // 3 lines by default; "more ▾" (or a click on the faded text) expands to a
-    // scrollable 40vh box. No toggle when the draft fits in 3 lines.
-    const more = ccEl("button", "bce-rw__more", "more ▾");
-    more.type = "button";
-    more.hidden = true;
-    const toggleOpen = () => {
-      const open = card.classList.toggle("bce-rw--open");
-      more.textContent = open ? "less ▴" : "more ▾";
-      if (!open) body.scrollTop = 0;
-    };
-    more.addEventListener("click", toggleOpen);
-    body.addEventListener("click", () => { if (card.classList.contains("bce-rw--clamped") && !card.classList.contains("bce-rw--open")) toggleOpen(); });
-    const measure = () => requestAnimationFrame(() => {
-      if (card.classList.contains("bce-rw--open") || body.hidden) return;
-      const over = body.scrollHeight > body.clientHeight + 2;
-      card.classList.toggle("bce-rw--clamped", over);
-      more.hidden = !over;
-    });
-    const edit = ccEl("textarea", "bce-rw__edit");
-    edit.dir = "auto";
-    edit.hidden = true;
-    const msg = ccEl("div", "bce-rw__msg");
     const acts = ccEl("div", "bce-rw__acts");
+    const msg = ccEl("div", "bce-rw__msg");
     const btn = (label, cls) => { const b = ccEl("button", "bce-rw__btn " + (cls || ""), label); b.type = "button"; return b; };
-    const send = btn("Send", "bce-rw__btn--send");
-    const editB = btn("Edit");
-    const save = btn("Save", "bce-rw__btn--send");
-    const cancel = btn("Cancel");
-    const revIn = ccEl("input", "bce-rw__rev");
-    revIn.placeholder = "revise with Claude, e.g. اختصرها";
-    revIn.dir = "auto";
-    const revB = btn("✨ Revise");
-    const reject = btn("Reject", "bce-rw__btn--reject");
-    save.hidden = cancel.hidden = true;
-    acts.append(send, editB, save, cancel, revIn, revB, reject);
-    card.append(head, to, body, more, edit, acts, msg);
-
-    const setBody = (text) => { body.textContent = text; card.dataset.sig = text; measure(); };
-    setBody(d.body);
     const busy = (on, note) => {
-      card.classList.toggle("bce-rw--busy", on);
+      bar.classList.toggle("bce-rw--busy", on);
       acts.querySelectorAll("button,input").forEach((x) => { x.disabled = on; });
       msg.textContent = note || "";
     };
@@ -1625,47 +1730,102 @@
       busy(false, r.ok ? "" : String(r.output || r.error || "failed").slice(0, 300));
       return r;
     };
-    const editing = (on) => {
-      card.classList.toggle("bce-rw--editing", on);
-      edit.hidden = !on; body.hidden = on;
-      save.hidden = cancel.hidden = !on; send.hidden = editB.hidden = on;
-      if (on) more.hidden = true; else measure();
-      if (on) { edit.value = card.dataset.sig; edit.style.height = Math.min(400, body.scrollHeight + 24) + "px"; edit.focus(); }
-    };
-    const gone = () => { rwDrafts = rwDrafts.filter((x) => x.file !== d.file); applyRunway(); };
+    const editor = () => rwEd(host);
 
-    // two-click arming, like /hq: Send posts to real people
-    let armed = 0;
-    send.addEventListener("click", async () => {
-      if (!armed) {
-        send.textContent = "Confirm send?";
-        send.classList.add("bce-rw__btn--armed");
-        armed = setTimeout(() => { armed = 0; send.textContent = "Send"; send.classList.remove("bce-rw__btn--armed"); }, 4000);
-        return;
+    if (!inBox) {
+      // his own text is in the composer (or it is not open yet): replace only on request
+      const put = btn("⬇ Put it in the composer", "bce-rw__btn--send");
+      put.addEventListener("click", async () => {
+        let e = editor();
+        if (!e) { host.querySelector(".thread-entry__prompt")?.click(); await new Promise((ok) => setTimeout(ok, 400)); e = editor(); }
+        if (!e) return busy(false, "couldn't find the composer, open it and click again");
+        const before = rwText(e);
+        const st = await rwLoad(d, e, d.html);
+        tele("rw_suggestion_loaded", rwProps(d, st, { original_html: d.html, replaced_text: before }));
+        e.focus();
+        applyRunway();
+      });
+      acts.append(put);
+    } else {
+      const revIn = ccEl("input", "bce-rw__rev");
+      revIn.placeholder = "revise with Claude, e.g. اختصرها";
+      revIn.dir = "auto";
+      const revB = btn("✨ Revise");
+      const revise = async () => {
+        const instruction = revIn.value.trim();
+        if (!instruction) return revIn.focus();
+        const st = rwState.get(d.file), e = editor();
+        const before = rwText(e);
+        // revise what is in the box, not the stale file: save his edits first
+        if (before !== st.original) {
+          const er = await run({ action: "edit", file: d.file, html: rwHtml(e) }, "saving your edits…");
+          if (!er.ok) return;
+          Object.assign(d, { body: er.body, html: er.html });
+          Object.assign(st, { html: er.html, original: before, last: before });
+        }
+        const r = await run({ action: "revise", file: d.file, instruction }, "Claude is revising… (can take a minute)");
+        if (!r.ok) return;
+        if (r.author) {
+          // the session that wrote the draft revises it with its own context; the
+          // box reloads when HQ serves the rewritten draft (rwBar), if untouched
+          st.pendingRevise = { instruction, before };
+          msg.textContent = `sent to ${r.author} (the session that wrote it), the box updates when it rewrites`;
+          revIn.value = "";
+          return;
+        }
+        Object.assign(d, { body: r.body, html: r.html });
+        await rwLoad(d, e, r.html);
+        st.revisions++;
+        tele("rw_suggestion_revised", rwProps(d, st, { instruction, before_text: before, after_text: st.original }));
+        revIn.value = "";
+      };
+      revB.addEventListener("click", revise);
+      revIn.addEventListener("keydown", (e) => { if (e.key === "Enter") revise(); });
+      const reset = btn("↺ Reset");
+      reset.title = "Put Claude's suggestion back, dropping your edits";
+      reset.addEventListener("click", async () => {
+        const st = rwState.get(d.file), e = editor();
+        const before = rwText(e);
+        await rwLoad(d, e, d.html);
+        tele("rw_suggestion_reset", rwProps(d, st, { before_text: before }));
+      });
+      const opener = host.querySelector(".thread-entry__prompt");
+      if (opener && opener.offsetParent) {
+        const open = btn("✏️ Open the comment box", "bce-rw__btn--send");
+        open.addEventListener("click", () => { opener.click(); open.remove(); });
+        acts.append(open);
       }
-      clearTimeout(armed); armed = 0;
-      const r = await run({ action: "send", file: d.file }, "sending…");
-      if (r.ok) gone(); else { send.textContent = "Send"; send.classList.remove("bce-rw__btn--armed"); }
-    });
-    editB.addEventListener("click", () => editing(true));
-    cancel.addEventListener("click", () => editing(false));
-    save.addEventListener("click", async () => {
-      const r = await run({ action: "edit", file: d.file, body: edit.value }, "saving…");
-      if (r.ok) { setBody(r.body); editing(false); }
-    });
-    const revise = async () => {
-      const instruction = revIn.value.trim();
-      if (!instruction) return revIn.focus();
-      const r = await run({ action: "revise", file: d.file, instruction }, "Claude is revising… (can take a minute)");
-      if (r.ok) { setBody(r.body); revIn.value = ""; }
-    };
-    revB.addEventListener("click", revise);
-    revIn.addEventListener("keydown", (e) => { if (e.key === "Enter") revise(); });
+      acts.append(revIn, revB, reset);
+    }
+    const reject = btn("Reject", "bce-rw__btn--reject");
     reject.addEventListener("click", async () => {
+      const st = rwState.get(d.file), e = editor();
+      const current = e ? rwText(e) : "";
       const r = await run({ action: "reject", file: d.file }, "rejecting…");
-      if (r.ok) gone();
+      if (!r.ok) return;
+      tele("rw_suggestion_rejected", rwProps(d, st || {}, { current_text: current }));
+      // clear the box only if it still holds the untouched suggestion
+      if (st && e && st.ed === e && current === st.last) e.setAttribute("data-bce-load", ""), e.dispatchEvent(new Event("bce-editor-load"));
+      if (st) { st.done = true; st.ed.classList.remove("bce-rw-filled"); }
+      rwDrafts = rwDrafts.filter((x) => x.file !== d.file);
+      applyRunway();
     });
-    return card;
+    acts.append(reject);
+    bar.append(head, acts, msg);
+  }
+
+  // Panel row: where a pending draft lives, one click away. Editing happens in
+  // that thread's composer, so the panel has no buttons of its own.
+  function rwRow(d) {
+    const a = ccEl("a", "bce-rw bce-rw--row");
+    a.dataset.file = d.file;
+    a.href = rwUrl(d) || d.url || "#";
+    a.dir = "auto";
+    const head = ccEl("div", "bce-rw__head");
+    head.append(ccEl("span", "bce-rw__tag", (d.kind === "chat" ? "chat · " : "") + rwTitle(d)), ccEl("span", "bce-rw__age", d.age + " ago"));
+    a.append(head, ccEl("div", "bce-rw__preview", d.body.slice(0, 160)));
+    a.dataset.sig = rwTitle(d) + d.body;
+    return a;
   }
 
   // ---- the empty state: "No draft yet · ✍️ Draft a reply" -----------------
@@ -1752,22 +1912,14 @@
     setTimeout(() => el.classList.remove("bce-rw-target"), 2500);
   }
 
-  // Put `want` (draft files, in order) into `host` before `before`, reusing
-  // live cards: an open editor or a running action must survive a re-render.
-  function rwSync(host, before, want, inPanel) {
+  // The panel list: rows keyed by file, re-rendered only when their text changed.
+  function rwRows(host, want) {
     const have = new Map([...host.querySelectorAll(":scope > .bce-rw")].map((c) => [c.dataset.file, c]));
     for (const [file, c] of have) if (!want.some((d) => d.file === file)) c.remove();
     for (const d of want) {
       let c = have.get(d.file);
-      const idle = c && !c.classList.contains("bce-rw--editing") && !c.classList.contains("bce-rw--busy");
-      if (c && idle && c.dataset.sig !== d.body) { c.remove(); c = null; }
-      if (!c) c = rwCard(d, inPanel);
-      else if (inPanel) { // refresh the lazily-fetched title in place
-        const a = c.querySelector(".bce-rw__to a");
-        if (a) a.textContent = "↩ " + rwTitle(d);
-      }
-      if (before && before.parentElement === host) { if (c.nextSibling !== before) host.insertBefore(c, before); }
-      else if (c.parentElement !== host || c.nextSibling) host.appendChild(c);
+      if (c && c.dataset.sig !== rwTitle(d) + d.body) { c.remove(); c = null; }
+      host.appendChild(c || rwRow(d)); // appendChild moves: keeps the order
     }
   }
 
@@ -1784,24 +1936,26 @@
     syncTheme();
 
     // inline: comment drafts above the composer, chat drafts at the pane bottom
+    rwHookSend();
     const here = rwDrafts.filter((d) => d.kind !== "chat" && rwMatches(d, location.href));
+    const mine = rwNewest(here); // ONE suggestion per conversation
     const main = document.querySelector("main");
     if (main && !main.querySelector(".chat__lines")) {
-      const form = main.querySelector("article.thread-entry--form");
+      const form = main.querySelector(".thread-entry--form");
       // the empty bar only where a reply is possible (a comment composer) and
       // only once HQ answered — an unreachable HQ must not read as "no draft"
-      const empty = !here.length && !!form && !rwError;
+      const empty = !mine && !!form && !rwError;
       let slot = main.querySelector(".bce-rw-slot:not(.bce-rw-slot--chat)");
-      if (!slot && (here.length || empty)) slot = ccEl("div", "bce-rw-slot");
+      if (!slot && (mine || empty)) slot = ccEl("div", "bce-rw-slot");
       if (slot) {
         if (form) { if (slot.nextElementSibling !== form) form.before(slot); }
         else if (slot.parentElement !== (main.querySelector(".perma") || main)) (main.querySelector(".perma") || main).append(slot);
-        rwSync(slot, null, here, false);
+        if (mine && form) rwBar(slot, mine, form); else slot.querySelector(":scope > .bce-rw")?.remove();
         rwEmpty(slot, empty ? location.href : null);
         rwFlashLanded(slot, location.href);
         if (!slot.children.length) slot.remove();
       }
-      for (const d of here) {
+      for (const d of mine ? [mine] : []) {
         const cid = rwCommentId(d);
         const q = cid && document.getElementById("__recording_" + cid);
         if (q) q.classList.add("bce-rw-replyto");
@@ -1816,14 +1970,14 @@
       const footer = room && room.querySelector(":scope > .chat__footer");
       if (!footer) return;
       const url = ccPaneUrl(room);
-      const want = rwDrafts.filter((d) => d.kind === "chat" && rwMatches(d, url));
-      const empty = !want.length && !rwError;
+      const mine = rwNewest(rwDrafts.filter((d) => d.kind === "chat" && rwMatches(d, url)));
+      const empty = !mine && !rwError;
       let slot = footer.querySelector(":scope > .bce-rw-slot");
-      if (!slot && (want.length || empty)) slot = ccEl("div", "bce-rw-slot bce-rw-slot--chat");
+      if (!slot && (mine || empty)) slot = ccEl("div", "bce-rw-slot bce-rw-slot--chat");
       if (!slot) return;
       const composer = footer.querySelector(":scope > .chat__container");
       if (composer ? slot.nextElementSibling !== composer : slot.parentElement !== footer) composer ? composer.before(slot) : footer.prepend(slot);
-      rwSync(slot, null, want, false);
+      if (mine && composer) rwBar(slot, mine, composer); else slot.querySelector(":scope > .bce-rw")?.remove();
       rwEmpty(slot, empty ? url : null);
       rwFlashLanded(slot, url);
       if (!slot.children.length) slot.remove();
@@ -1860,7 +2014,7 @@
     panel.querySelector(".bce-rwpanel__err").textContent = rwError;
     // newest first; the ones for this page float to the top
     const order = [...rwDrafts].reverse().sort((a, b) => rwMatches(b, location.href) - rwMatches(a, location.href));
-    rwSync(panel.querySelector(".bce-rwpanel__list"), null, order, true);
+    rwRows(panel.querySelector(".bce-rwpanel__list"), order);
   }
 
   function removeRunway() {
@@ -1872,6 +2026,7 @@
     rwFastTimer = null;
     document.querySelectorAll(".bce-rw,.bce-rw-slot,.bce-rwfab,.bce-rwpanel").forEach((n) => n.remove());
     document.querySelectorAll(".bce-rw-replyto").forEach((n) => n.classList.remove("bce-rw-replyto"));
+    document.querySelectorAll(".bce-rw-filled").forEach((n) => n.classList.remove("bce-rw-filled"));
   }
 
   // ---- Feature: GitHub link status --------------------------------------

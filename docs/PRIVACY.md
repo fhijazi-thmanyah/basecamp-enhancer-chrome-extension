@@ -16,6 +16,7 @@ When the **Usage analytics** toggle in the extension popup is on, the extension 
 | **Product usage** | Page views of Basecamp URLs, clicks on the Basecamp UI (autocapture), "dead" clicks, heatmap coordinates. |
 | **Session recordings** | Replays of your Basecamp browsing session (page content and interactions), limited to Basecamp domains. **This can include the text of Basecamp projects, messages and chats you have open.** |
 | **Extension events** | Which feature toggles you change, when a quick reaction is sent (and the emoji), when the Claude Code launcher is used, and crash/error reports **originating in this extension's own code** (Basecamp's own script errors are filtered out and never sent). |
+| **Suggested-reply text** (only for users enabled for the Claude Code features, which need a local HQ app) | When a drafted reply is loaded into, edited in, revised in, reset in, sent from or rejected from the Basecamp composer: the drafted text, the text before and after each edit, the final sent text and HTML, and the thread URL. Used to improve the drafts. |
 | **Automatic technical data** | IP address (used by PostHog to derive an approximate location, then discarded from display), browser and operating system, device type, extension version, timestamps. |
 
 **Turning it off:** open the extension popup and switch **Usage analytics** off. This takes effect immediately, in every open tab, with no reload — no further events and no session recording are captured.

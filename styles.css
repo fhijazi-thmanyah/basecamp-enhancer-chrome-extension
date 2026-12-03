@@ -672,3 +672,17 @@ html[data-bce-font] body :not(code, pre, kbd, samp, code *, pre *) {
 .bce-dark .bce-gh[data-state="merged"] { color: #a371f7; }
 .bce-dark .bce-gh[data-state="closed"] { color: #f85149; }
 .bce-dark .bce-gh__arch { color: #d29922; }
+
+/* v1.27.0: the suggestion lives in Basecamp's own composer. .bce-rw--bar is the
+   slim strip above it (Revise / Reset / Reject); .bce-rw--row is a panel entry,
+   a plain link to the thread whose composer holds the draft. */
+.bce-rw--bar { padding: 6px 10px; gap: 4px; }
+.bce-rw--bar .bce-rw__head { flex-wrap: wrap; }
+.bce-rw--bar .bce-rw__quote { max-width: 100%; }
+.bce-rw--row { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; margin-top: 8px; text-decoration: none; color: inherit; }
+.bce-rw--row:hover { border-color: #7c5cd6; }
+.bce-rw__preview { font-size: 12px; color: #555; unicode-bidi: plaintext; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.bce-dark .bce-rw__preview { color: #b8b8c8; }
+/* the composer while it holds Claude's (unsent) suggestion: same purple as the bar */
+.bce-rw-filled { outline: 2px solid #7c5cd6 !important; outline-offset: 2px; border-radius: 6px; background: rgba(124, 92, 214, 0.07) !important; }
+.bce-dark .bce-rw-filled { background: rgba(196, 178, 255, 0.10) !important; }
