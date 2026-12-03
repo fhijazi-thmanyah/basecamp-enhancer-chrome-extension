@@ -1553,6 +1553,7 @@
   // archives the draft as .sent with the final text and the original in meta.
   const RW_EDITOR = "trix-editor, lexxy-editor, [contenteditable='true']";
   const rwState = new Map(); // draft file -> {ed, html, original, last, at, edits, revisions, done}
+  let rwJumpAt = 0; // when a #bce-reply link scrolled to the box
   const rwRepliedHere = new Set(); // convoKeys he replied on in this tab: never auto-fill again
   const rwNewest = (ds) => ds.reduce((a, d) => (!a || d.file > a.file ? d : a), null);
   const rwEd = (host) => host && (host.matches(RW_EDITOR) ? host : host.querySelector(RW_EDITOR));
@@ -1789,11 +1790,15 @@
         await rwLoad(d, e, d.html);
         tele("rw_suggestion_reset", rwProps(d, st, { before_text: before }));
       });
+      // a draft means he is about to reply: open the collapsed box himself, once,
+      // keeping his scroll (the box's autofocus would jump the page)
       const opener = host.querySelector(".thread-entry__prompt");
-      if (opener && opener.offsetParent) {
-        const open = btn("✏️ Open the comment box", "bce-rw__btn--send");
-        open.addEventListener("click", () => { opener.click(); open.remove(); });
-        acts.append(open);
+      const st0 = rwState.get(d.file);
+      if (opener && opener.offsetParent && !st0.opened) {
+        st0.opened = true;
+        const y = window.scrollY;
+        opener.click();
+        if (Date.now() - rwJumpAt > 3000) for (const t of [0, 60, 250]) setTimeout(() => window.scrollTo(0, y), t);
       }
       acts.append(revIn, revB, reset);
     }
@@ -1816,10 +1821,27 @@
 
   // Panel row: where a pending draft lives, one click away. Editing happens in
   // that thread's composer, so the panel has no buttons of its own.
+  // A link that lands in the reply box: open it, scroll to it, cursor inside.
+  const rwReplyHref = (u) => (u && u !== "#" ? u.split("#")[0] + "#bce-reply" : "#");
+  function rwReplyJump() {
+    if (location.hash !== "#bce-reply") return;
+    const host = document.querySelector(".thread-entry--form, .chat__footer");
+    if (!host) return; // not rendered yet: the next applyRunway tries again
+    rwJumpAt = Date.now();
+    history.replaceState(history.state, "", location.pathname + location.search);
+    const opener = host.querySelector(".thread-entry__prompt");
+    if (opener && opener.offsetParent) opener.click();
+    setTimeout(() => {
+      host.scrollIntoView({ block: "center" });
+      const ed = rwEd(host);
+      if (ed) rwRoot(ed).focus();
+    }, 300);
+  }
+
   function rwRow(d) {
     const a = ccEl("a", "bce-rw bce-rw--row");
     a.dataset.file = d.file;
-    a.href = rwUrl(d) || d.url || "#";
+    a.href = rwReplyHref(rwUrl(d) || d.url || "#");
     a.dir = "auto";
     const head = ccEl("div", "bce-rw__head");
     head.append(ccEl("span", "bce-rw__tag", (d.kind === "chat" ? "chat · " : "") + rwTitle(d)), ccEl("span", "bce-rw__age", d.age + " ago"));
@@ -1844,12 +1866,28 @@
     applyRunway();
     const r = await hqSend({ type: "hqDraft", url });
     tele("rw_draft", { ok: r.ok, reused: !!r.reused, error: r.ok ? undefined : r.error });
+    if (rwPending.get(k)?.state === "cancelled") {
+      // he cancelled while HQ was still spawning it: kill it now
+      rwPending.delete(k);
+      if (r.ok) hqSend({ type: "hqDraftCancel", session: r.session });
+      return applyRunway();
+    }
     if (!r.ok) {
       rwPending.set(k, { state: "failed", msg: String(r.error || "HQ error").slice(0, 160) });
       return applyRunway();
     }
     rwPending.get(k).session = r.session;
     if (!rwFastTimer) rwFastTimer = setInterval(rwTick, 5000);
+  }
+
+  async function rwCancel(url) {
+    const k = convoKey(url), p = rwPending.get(k);
+    if (!p) return;
+    tele("rw_draft_cancelled", { ms: Date.now() - p.since });
+    if (!p.session) { p.state = "cancelled"; return applyRunway(); } // rwDraft finishes the job
+    rwPending.delete(k);
+    applyRunway();
+    await hqSend({ type: "hqDraftCancel", session: p.session });
   }
 
   async function rwTick() {
@@ -1889,7 +1927,13 @@
     go.title = "Ask Claude (HQ) to read this thread and park a draft here — nothing is sent";
     go.addEventListener("click", () => rwDraft(url));
     if (p && p.state === "drafting") {
-      bar.append(ccEl("span", "bce-rw-empty__spin"), ccEl("span", "", "Claude is drafting a reply… it will appear here"));
+      const stop = ccEl("button", "bce-rw-empty__btn", "✖ Cancel");
+      stop.type = "button";
+      stop.title = "Stop Claude drafting this reply";
+      stop.addEventListener("click", () => rwCancel(url));
+      bar.append(ccEl("span", "bce-rw-empty__spin"), ccEl("span", "", "Claude is drafting a reply… it will appear here ·"), stop);
+    } else if (p && p.state === "cancelled") {
+      bar.append(ccEl("span", "", "Cancelling…"));
     } else if (p && p.state === "failed") {
       go.textContent = "retry";
       bar.append(ccEl("span", "", "Draft failed: " + p.msg + " ·"), go);
@@ -1924,6 +1968,7 @@
   }
 
   function applyRunway() {
+    rwReplyJump();
     if (!rwOn()) return removeRunway();
     if (!rwTimer) {
       rwTimer = setInterval(rwPoll, RW_POLL_MS);

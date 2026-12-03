@@ -25,3 +25,13 @@ if [ "${1:-}" = "--shot" ]; then
     --virtual-time-budget=8000 --screenshot="$(realpath -m "$2")" "$URL#shot" 2>/dev/null
 fi
 grep -q "DONE=true" <<<"$OUT" || { echo "FAIL: harness did not finish"; exit 1; }
+# reply.html: a collapsed box opens by itself; a #bce-reply link also scrolls + focuses it
+mkdir -p "$WWW/4149173/buckets/1/messages/223"
+cp "$ROOT/tests/harness/reply.html" "$WWW/4149173/buckets/1/messages/223/index.html"
+for H in "" "#bce-reply"; do
+  R=$("$CHROME" --headless=new --disable-gpu --no-sandbox --window-size=1200,800 --virtual-time-budget=8000 --dump-dom \
+    "http://localhost:$PORT/4149173/buckets/1/messages/223/$H" 2>/dev/null | sed -n '/<pre id="out">/,/<\/pre>/p')
+  echo "$R"
+  grep -q "DONE=true" <<<"$R" || { echo "FAIL: reply.html $H did not finish"; exit 1; }
+  ! grep -q "=false" <<<"$R" || { echo "FAIL: reply.html $H"; exit 1; }
+done

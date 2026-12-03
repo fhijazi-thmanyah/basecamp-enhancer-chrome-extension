@@ -104,6 +104,13 @@ window.addEventListener("load", async () => {
   btn(q("main .bce-rw"), "Reject").click(); await wait(200);
   out("rejectedEvent", ev("rw_suggestion_rejected").map((x) => x.file));
   out("chatEmptyBar", q(".chat__footer .bce-rw-empty")?.textContent);
+  // ✍️ Draft a reply, then ✖ Cancel while it runs: HQ is told to kill that worker
+  btn(q(".chat__footer .bce-rw-empty"), "✍️").click(); await wait(300);
+  out("draftingHasCancel", !!btn(q(".chat__footer .bce-rw-empty"), "✖ Cancel"));
+  btn(q(".chat__footer .bce-rw-empty"), "✖ Cancel").click(); await wait(300);
+  out("cancelSentSession", window.__log.filter((m) => m.type === "hqDraftCancel").map((m) => m.session));
+  out("backToIdleAfterCancel", q(".chat__footer .bce-rw-empty")?.textContent.startsWith("No draft yet"));
+  out("cancelEvent", ev("rw_draft_cancelled").length);
   out("DONE", true);
 });
 </script></body></html>

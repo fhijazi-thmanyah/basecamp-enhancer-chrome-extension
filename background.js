@@ -138,6 +138,12 @@ const HANDLERS = {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url: String(msg.url || "") }),
   }),
+  // ✖ Cancel on "Claude is drafting…": HQ kills that draft-reply worker only.
+  hqDraftCancel: (msg) => hqCall("/api/draft/cancel", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session: String(msg.session || "") }),
+  }),
   // A runway button: {action: send|edit|revise|reject|posted, file, body?, html?, instruction?}.
   // Only these five — the extension never gets HQ's job/autosend controls.
   // `posted` = Faris sent the draft himself from Basecamp's composer: HQ archives it.

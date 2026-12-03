@@ -10,6 +10,9 @@ const drafts = [
   { file: "c.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/9/card_tables/cards/777", project: null, age: "5d", body: "unrelated card reply", html: "<p>unrelated card reply</p>" },
   { file: "0.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/1/messages/222", project: null, age: "9d", body: "older draft, same thread", html: "<p>older</p>" },
 ];
+// reply.html lives on its own thread (messages/223) with one draft of its own
+if (location.pathname.includes("/messages/223")) drafts.splice(0, drafts.length,
+  { file: "r.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/1/messages/223", project: null, age: "1h", body: "رد مقترح", html: "<p>رد مقترح</p>" });
 window.__events = []; // posthog.capture calls: the training-signal events under test
 const ph = new Proxy(function () {}, {
   get: (_, k) => (k === "capture" ? (e, props) => window.__events.push({ e, ...props }) : ph),
@@ -37,6 +40,7 @@ window.chrome = {
         setTimeout(() => drafts.push({ file: "d.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/1/messages/222", project: null, age: "0m", body: "مسودة جديدة", html: "<p>مسودة جديدة</p>" }), 1000);
         return { ok: true, session: "hq-draft-reply-messages-222-1", reused: false };
       }
+      if (msg.type === "hqDraftCancel") return { ok: true };
       if (msg.type === "hqAction") {
         const p = msg.payload;
         if (["send", "reject", "posted"].includes(p.action)) { const i = drafts.findIndex((d) => d.file === p.file); drafts.splice(i, 1); }

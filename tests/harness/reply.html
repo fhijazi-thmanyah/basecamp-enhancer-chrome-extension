@@ -1,0 +1,37 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Reply jump</title>
+<link rel="stylesheet" href="/ext/styles.css">
+<script src="/stub.js"></script><script src="/ext/editor-bridge.js"></script><script src="/ext/content.js"></script></head>
+<body style="background:#fff;font-family:sans-serif;margin:0">
+<main class="perma" style="width:700px;margin:0 auto">
+ <h1>a long thread</h1>
+ <div style="height:3000px">comments…</div>
+ <!-- real shape: a collapsed box is a prompt button; the editor exists but is hidden until it opens -->
+ <div class="thread-entry thread-entry--form">
+  <button class="thread-entry__prompt" type="button" onclick="this.style.display='none';const f=document.getElementById('cform');f.style.display='block';f.querySelector('.lexxy-editor__content').focus()">Add a comment here…</button>
+  <form id="cform" class="new_comment" style="display:none" onsubmit="event.preventDefault()"><lexxy-editor name="comment[content]"><div class="lexxy-editor__content" contenteditable="true"></div></lexxy-editor><button>Add this comment</button></form>
+ </div>
+ <div style="height:1500px"></div>
+</main>
+<pre id="out"></pre>
+<script>
+document.querySelectorAll("lexxy-editor").forEach((el) => {
+  Object.defineProperty(el, "value", { set(h) { el.querySelector(".lexxy-editor__content").innerHTML = h; } });
+});
+const out = (k, v) => { document.getElementById("out").textContent += k + "=" + JSON.stringify(v) + "\n"; };
+const q = (s) => document.querySelector(s);
+const jumped = location.hash === "#bce-reply";
+window.addEventListener("load", async () => {
+  await new Promise((r) => setTimeout(r, 1500));
+  out("mode", jumped ? "link" : "plain");
+  out("boxOpenedByItself", q("#cform").style.display === "block");
+  out("suggestionInBox", q(".lexxy-editor__content").textContent.includes("رد مقترح"));
+  if (jumped) {
+    out("scrolledToBox", window.scrollY > 2000);
+    out("cursorInBox", document.activeElement === q(".lexxy-editor__content"));
+    out("hashCleared", location.hash === "");
+  } else {
+    out("scrollKept", window.scrollY === 0);
+  }
+  out("DONE", true);
+});
+</script></body></html>
