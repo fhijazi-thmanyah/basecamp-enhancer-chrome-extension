@@ -1508,7 +1508,25 @@
   let rwLoaded = false; // first settle; nothing renders before it
   let rwError = "";
   let rwTimer = null;
-  let rwPanelOpen = false;
+  // The panel's own state, kept across pages in chrome.storage.local (v1.30.0):
+  // open = expanded vs the "✨ N suggested" pill; sort/q/filters = the bar;
+  // tagsSeen = autocomplete for "+ tag". Any navigation collapses it.
+  let rwUi = { open: false, sort: "active", q: "", filters: [], tagsSeen: [] };
+  let rwPanelMsg = "";
+  chrome.storage.local.get({ bceRwUi: null }, (v) => {
+    if (v && v.bceRwUi) rwUi = { ...rwUi, ...v.bceRwUi };
+    if (rwLoaded) applyRunway();
+  });
+  function rwSaveUi() {
+    if (ctxAlive()) try { chrome.storage.local.set({ bceRwUi: rwUi }); } catch { /* orphaned */ }
+  }
+  function rwSetOpen(open) {
+    if (rwUi.open === open) return;
+    rwUi.open = open;
+    rwSaveUi();
+    applyRunway();
+  }
+  document.addEventListener("turbo:visit", () => rwSetOpen(false), true);
   const rwTitles = new Map(); // url -> fetched page title
   const rwTitleReqs = new Set();
 
@@ -1555,8 +1573,12 @@
       rwError = r.ok ? "" : String(r.error || "HQ error");
       if (r.ok) rwDrafts = r.runway || [];
       applyRunway();
+      if (rwDrafts.some(rwBusy) && !rwSoon) rwSoon = setTimeout(() => { rwSoon = 0; rwPoll(); }, 5000);
     });
   }
+  let rwSoon = 0;
+  const RW_LIVE = ["queued", "author", "fallback", "refreshing"];
+  const rwBusy = (d) => !!d.revising && RW_LIVE.includes(d.revising.state);
 
   function rwTitle(d) {
     const url = rwUrl(d);
@@ -1758,7 +1780,12 @@
       });
     }
     const inBox = !!(s && s.ed === ed && ed);
-    if (bar && bar.dataset.inbox === String(inBox)) return rwOffer(bar, d, inBox ? s : null);
+    if (bar && bar.dataset.inbox === String(inBox)) {
+      const v = bar.querySelector(".bce-rw-ver");
+      if (v) v.textContent = rwVerText(d);
+      bar.querySelector(".bce-rw__status")?.replaceWith(rwStatus(d));
+      return rwOffer(bar, d, inBox ? s : null);
+    }
     if (!bar) { bar = ccEl("div", "bce-rw bce-rw--bar"); slot.append(bar); }
     bar.dataset.file = d.file;
     bar.dataset.inbox = String(inBox);
@@ -1777,6 +1804,7 @@
       q.addEventListener("click", () => rwFlash(quoted));
       head.append(q);
     }
+    head.append(rwVerButton(d, bar, () => rwEd(host)), rwStatus(d));
     const acts = ccEl("div", "bce-rw__acts");
     const msg = ccEl("div", "bce-rw__msg");
     const btn = (label, cls) => { const b = ccEl("button", "bce-rw__btn " + (cls || ""), label); b.type = "button"; return b; };
@@ -1946,16 +1974,246 @@
     }, 300);
   }
 
+  // ---- the panel: search, sort, filter chips, labels, tags (v1.30.0) ------
+  // Labels come from HQ (/api/runway `labels`); a facet is "dim:value", so one
+  // chip vocabulary serves the filter bar and every row. Filters OR within a
+  // dimension and AND across dimensions.
+  const RW_SORTS = { active: "last active", drafted: "last drafted", created: "created", thread: "thread created",
+    version: "version", board: "board", title: "title", project: "project" };
+  const RW_STATES = { waiting: "waiting on you", replied: "you replied since", edited: "edited by you", update: "Claude update waiting" };
+  const RW_DIMS = [["state", "state"], ["kind", "kind"], ["project", "project"], ["board", "board"], ["age", "age"], ["person", "people"], ["tag", "tags"]];
+  const rwName = (d) => d.thread?.title || rwTitle(d);
+  // "5m" / "3h" / "2d" from an epoch in seconds
+  function rwAgo(t) {
+    const m = Math.max(0, (Date.now() / 1000 - t) / 60);
+    return m < 60 ? Math.round(m) + "m" : m < 1440 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d";
+  }
+  const rwWho = (by) => String(by || "").replace(/^faris/, "you").replace(/^claude:?(.*)$/, (_, how) => "Claude" + (how ? ` (${how})` : ""))
+    .replace(/^you:(.*)$/, "you ($1)");
+  const rwVerText = (d) => `v${d.version || 1}` + (d.suggested ? ` · v${(d.version || 1) + 1} suggested` : "");
+  // Arabic-safe matching: no tashkeel/tatweel, one alef, ya and ta marbuta folded
+  const rwNorm = (t) => String(t || "").toLowerCase().normalize("NFKC")
+    .replace(/[ً-ٰٟـ]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه");
+  const rwDim = (f) => f.slice(0, f.indexOf(":"));
+  const rwVal = (f) => f.slice(f.indexOf(":") + 1);
+  function rwFacets(d) {
+    const L = d.labels || {};
+    return [["kind", L.kind || d.kind], ["project", L.project], ["board", L.board], ["age", L.age],
+      ...Object.keys(RW_STATES).filter((k) => L[k]).map((k) => ["state", k]),
+      ...(L.people || []).map((x) => ["person", x]),
+      ...(d.tags || []).map((t) => ["tag", t])].filter(([, v]) => v).map(([k, v]) => k + ":" + v);
+  }
+  function rwChipText(f) {
+    const k = rwDim(f), v = rwVal(f);
+    return k === "person" ? "@" + v : k === "tag" ? "#" + v : k === "state" ? RW_STATES[v] || v : v;
+  }
+  function rwVisible() {
+    const q = rwNorm(rwUi.q).trim();
+    const sel = {};
+    for (const f of rwUi.filters) (sel[rwDim(f)] ||= []).push(f);
+    const num = (f) => (a, b) => (f(b) || 0) - (f(a) || 0);
+    const txt = (f) => (a, b) => String(f(a) || "~").localeCompare(String(f(b) || "~"), "ar") || (b.created || 0) - (a.created || 0);
+    const by = {
+      active: num((d) => d.thread?.last_active || d.activity),
+      drafted: num((d) => d.drafted),
+      created: num((d) => d.created),
+      thread: num((d) => d.thread?.created),
+      version: num((d) => d.version),
+      board: txt((d) => d.labels?.board),
+      title: txt(rwName),
+      project: txt((d) => d.labels?.project),
+    };
+    return rwDrafts.filter((d) => {
+      const fs = rwFacets(d);
+      if (!Object.values(sel).every((any) => any.some((f) => fs.includes(f)))) return false;
+      return !q || rwNorm([rwName(d), d.body, d.labels?.project, d.labels?.board, ...(d.tags || [])].join(" ")).includes(q);
+    }).sort(by[rwUi.sort] || by.active);
+  }
+  function rwToggle(f) {
+    const i = rwUi.filters.indexOf(f);
+    if (i < 0) rwUi.filters.push(f); else rwUi.filters.splice(i, 1);
+    rwSaveUi();
+    applyRunway();
+  }
+  function rwChip(f, n) {
+    const b = ccEl("button", "bce-rw-chip", rwChipText(f) + (n == null ? "" : " " + n));
+    b.type = "button";
+    b.dataset.f = f;
+    b.dir = "auto";
+    b.title = "filter by this";
+    b.classList.toggle("bce-rw-chip--on", rwUi.filters.includes(f));
+    b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); rwToggle(f); });
+    return b;
+  }
+  // The filter bar's chips, with counts over all drafts; a selected chip never vanishes.
+  function rwFilterChips(host) {
+    const counts = new Map();
+    for (const d of rwDrafts) for (const f of rwFacets(d)) counts.set(f, (counts.get(f) || 0) + 1);
+    for (const f of rwUi.filters) if (!counts.has(f)) counts.set(f, 0);
+    const sig = JSON.stringify([...counts].sort()) + "|" + rwUi.filters.join("|");
+    if (host.dataset.sig === sig) return;
+    host.dataset.sig = sig;
+    host.textContent = "";
+    for (const [dim, label] of RW_DIMS) {
+      const fs = [...counts.keys()].filter((f) => rwDim(f) === dim).sort((a, b) => counts.get(b) - counts.get(a));
+      if (!fs.length) continue;
+      const g = ccEl("div", "bce-rwpanel__group");
+      g.append(ccEl("span", "bce-rwpanel__dim", label), ...fs.map((f) => rwChip(f, counts.get(f))));
+      host.append(g);
+    }
+  }
+  function rwClearFilters() {
+    rwUi.filters = [];
+    rwUi.q = "";
+    const q = document.querySelector(".bce-rwpanel__q");
+    if (q) q.value = "";
+    rwSaveUi();
+    applyRunway();
+  }
+  async function rwTag(d, tags) {
+    const prev = d.tags;
+    d.tags = tags;
+    rwUi.tagsSeen = [...new Set([...tags, ...rwUi.tagsSeen])].slice(0, 50);
+    rwSaveUi();
+    applyRunway();
+    const r = await rwAction({ action: "tag", file: d.file, tags });
+    tele("rw_tag", { ok: r.ok, n: tags.length });
+    rwPanelMsg = r.ok ? "" : "tag not saved: " + String(r.error || "HQ error").slice(0, 120);
+    if (!r.ok) d.tags = prev;
+    applyRunway();
+  }
+  function rwTagInput(d, add) {
+    const inp = ccEl("input", "bce-rw-chip__in");
+    inp.setAttribute("list", "bce-rw-tags");
+    inp.placeholder = "tag";
+    inp.maxLength = 32;
+    inp.dir = "auto";
+    add.replaceWith(inp);
+    inp.focus();
+    const done = (save) => {
+      if (!inp.isConnected) return;
+      const t = inp.value.trim();
+      inp.replaceWith(add);
+      if (save && t && !(d.tags || []).includes(t)) rwTag(d, [...(d.tags || []), t]);
+    };
+    inp.addEventListener("keydown", (e) => {
+      e.stopPropagation(); // Basecamp's keyboard shortcuts
+      if (e.key === "Enter") { e.preventDefault(); done(true); }
+      if (e.key === "Escape") done(false);
+    });
+    inp.addEventListener("blur", () => done(true));
+  }
+
+  // Panel row: a link to the thread whose composer holds the draft (clicking it
+  // collapses the panel), then its label chips (click = filter) and tags.
+  const rwRowSig = (d) => JSON.stringify([rwName(d), d.body, d.labels, d.tags, rwUi.filters, d.version, !!d.suggested, d.revising, d.thread]);
   function rwRow(d) {
-    const a = ccEl("a", "bce-rw bce-rw--row");
-    a.dataset.file = d.file;
+    const row = ccEl("div", "bce-rw bce-rw--row");
+    row.dataset.file = d.file;
+    row.dataset.sig = rwRowSig(d);
+    const a = ccEl("a", "bce-rw__link");
     a.href = rwReplyHref(rwUrl(d) || d.url || "#");
     a.dir = "auto";
+    a.addEventListener("click", () => rwSetOpen(false));
     const head = ccEl("div", "bce-rw__head");
-    head.append(ccEl("span", "bce-rw__tag", (d.kind === "chat" ? "chat · " : "") + rwTitle(d)), ccEl("span", "bce-rw__age", d.age + " ago"));
+    const t = d.thread || {};
+    head.append(ccEl("span", "bce-rw__tag", (d.kind === "chat" ? "chat · " : "") + rwName(d)), ccEl("span", "bce-rw__age",
+      (t.last_active ? `active ${rwAgo(t.last_active)} ago` + (t.last_by ? ` (${t.last_by})` : "") : `drafted ${d.age} ago`)
+      + (t.new_lines ? ` · ${t.new_lines} new` : "")));
     a.append(head, ccEl("div", "bce-rw__preview", d.body.slice(0, 160)));
-    a.dataset.sig = rwTitle(d) + d.body;
-    return a;
+    const tools = ccEl("div", "bce-rw__chips");
+    tools.append(rwVerButton(d, row, null), rwRefreshButton(d), rwStatus(d));
+    const chips = ccEl("div", "bce-rw__chips");
+    chips.append(...rwFacets(d).filter((f) => rwDim(f) !== "tag").map((f) => rwChip(f)));
+    for (const t of d.tags || []) {
+      const x = ccEl("button", "bce-rw-chip bce-rw-chip__x", "×");
+      x.type = "button";
+      x.title = "remove tag";
+      x.addEventListener("click", (e) => { e.stopPropagation(); rwTag(d, (d.tags || []).filter((y) => y !== t)); });
+      const pair = ccEl("span", "bce-rw-tagpair");
+      pair.append(rwChip("tag:" + t), x);
+      chips.append(pair);
+    }
+    const add = ccEl("button", "bce-rw-chip bce-rw-chip--add", "+ tag");
+    add.type = "button";
+    add.addEventListener("click", (e) => { e.stopPropagation(); rwTagInput(d, add); });
+    chips.append(add);
+    row.append(a, tools, chips);
+    return row;
+  }
+
+  // "v3" opens the version list (author + time); a pick previews it and can restore it.
+  function rwVerButton(d, host, ed) {
+    const b = ccEl("button", "bce-rw-chip bce-rw-ver", rwVerText(d));
+    b.type = "button";
+    b.title = "versions of this draft";
+    b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); rwVerMenu(rwDrafts.find((x) => x.file === d.file) || d, host, ed && ed()); });
+    return b;
+  }
+  function rwVerMenu(d, host, ed) {
+    const old = host.querySelector(":scope > .bce-rw-vmenu");
+    old?.remove();
+    if (old) return;
+    const m = ccEl("div", "bce-rw-vmenu");
+    const prev = ccEl("div", "bce-rw-vmenu__prev");
+    prev.dir = "auto";
+    const restore = ccEl("button", "bce-rw__btn", "restore");
+    restore.type = "button";
+    restore.hidden = true;
+    let pick = 0;
+    for (const v of [...(d.versions || [])].reverse()) {
+      const it = ccEl("button", "bce-rw-vmenu__it", `v${v.v} · ${rwWho(v.by)} · ${rwAgo(Date.parse(v.at) / 1000)} ago` + (v.v === d.version ? " · current" : ""));
+      it.type = "button";
+      it.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        m.querySelectorAll(".bce-rw-vmenu__it").forEach((x) => x.classList.toggle("bce-rw-chip--on", x === it));
+        prev.textContent = "loading…";
+        const r = await rwAction({ action: "version_get", file: d.file, version: v.v });
+        prev.textContent = r.ok ? r.body : String(r.error || r.output || "failed");
+        pick = v.v;
+        restore.textContent = `restore v${v.v}`;
+        restore.hidden = !r.ok || v.v === d.version;
+      });
+      m.append(it);
+    }
+    restore.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const st = rwState.get(d.file);
+      // his own unsent text in the box is never replaced without asking
+      if (ed && st && st.ed === ed && rwText(ed) !== st.loaded && !confirm(`Replace the text in the reply box with v${pick}?`)) return;
+      const r = await rwAction({ action: "version_restore", file: d.file, version: pick });
+      if (!r.ok) { prev.textContent = String(r.error || r.output || "restore failed"); return; }
+      tele("rw_version_restored", { file: d.file, version: pick });
+      Object.assign(d, { body: r.body, html: r.html });
+      if (ed && st && st.ed === ed) { st.mine.add(r.html); await rwLoad(d, ed, r.html); }
+      m.remove();
+      rwPoll();
+    });
+    m.append(prev, restore);
+    host.append(m);
+  }
+  // ↻ = HQ re-reads the thread and revises the draft (claude -p); his edits only get a suggestion
+  function rwRefreshButton(d) {
+    const b = ccEl("button", "bce-rw-chip bce-rw-refresh", rwBusy(d) ? "⟳" : "↻ refresh");
+    b.type = "button";
+    b.title = "re-read the thread and update this draft";
+    b.disabled = rwBusy(d);
+    b.classList.toggle("bce-rw-spin", rwBusy(d));
+    b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); rwRefresh([d]); });
+    return b;
+  }
+  function rwStatus(d) {
+    const r = d.revising;
+    return ccEl("span", "bce-rw__status" + (r && r.state === "failed" ? " bce-rw__status--bad" : ""), r ? r.msg || r.state : "");
+  }
+  let rwBatch = null; // the last "Refresh all": {files, armed}
+  async function rwRefresh(ds) {
+    for (const d of ds) d.revising = { state: "queued", msg: "waiting for its turn" };
+    applyRunway();
+    const r = await rwAction({ action: "refresh", files: ds.map((d) => d.file) });
+    tele("rw_refresh", { ok: r.ok, n: ds.length });
+    if (!r.ok) rwPanelMsg = "refresh: " + String(r.error || r.output || "failed").slice(0, 160);
+    rwPoll();
   }
 
   // ---- the empty state: "No draft yet · ✍️ Draft a reply" -----------------
@@ -2070,7 +2328,7 @@
     for (const [file, c] of have) if (!want.some((d) => d.file === file)) c.remove();
     for (const d of want) {
       let c = have.get(d.file);
-      if (c && c.dataset.sig !== rwTitle(d) + d.body) { c.remove(); c = null; }
+      if (c && c.dataset.sig !== rwRowSig(d) && !c.querySelector(".bce-rw-chip__in, .bce-rw-vmenu")) { c.remove(); c = null; }
       host.appendChild(c || rwRow(d)); // appendChild moves: keeps the order
     }
   }
@@ -2142,32 +2400,95 @@
     if (!fab) {
       fab = ccEl("button", "bce-rwfab");
       fab.type = "button";
-      fab.addEventListener("click", () => { rwPanelOpen = !rwPanelOpen; applyRunway(); });
+      fab.addEventListener("click", () => rwSetOpen(!rwUi.open));
       document.body.append(fab);
     }
     const nHere = document.querySelectorAll(".bce-rw-slot > .bce-rw").length;
-    fab.textContent = rwError ? "💬 HQ ⚠" : `💬 ${rwDrafts.length} suggested repl${rwDrafts.length === 1 ? "y" : "ies"}` + (nHere ? ` · ${nHere} here` : "");
+    fab.textContent = rwError ? "✨ HQ ⚠" : `✨ ${rwDrafts.length} suggested` + (nHere ? ` · ${nHere} here` : "");
     fab.title = rwError || "Claude's drafted replies waiting for you (HQ runway)";
+    fab.hidden = rwUi.open;
 
     let panel = document.querySelector(".bce-rwpanel");
-    if (!rwPanelOpen) { panel?.remove(); return; }
+    if (!rwUi.open) { panel?.remove(); return; }
     if (!panel) {
       panel = ccEl("div", "bce-rwpanel");
       const top = ccEl("div", "bce-rwpanel__top");
-      const hq = ccEl("a", "", "open HQ ↗");
-      hq.href = hqUrl("/hq");
-      hq.target = "_blank";
-      const x = ccEl("button", "bce-rw__btn", "✕");
+      // HQ in Chrome's side panel; sidePanel.open needs this click's user gesture,
+      // so the message goes out synchronously (no hqSend/await in between)
+      const side = ccEl("button", "bce-rw__btn bce-rwpanel__side", "HQ ▸");
+      side.type = "button";
+      side.title = "Open HQ in Chrome's side panel";
+      side.addEventListener("click", () => {
+        if (!ctxAlive()) return;
+        chrome.runtime.sendMessage({ type: "openSidePanel" }).then((r) => {
+          rwPanelMsg = r && r.ok ? "" : "side panel: " + String((r && r.error) || "failed");
+          applyRunway();
+        }, (e) => { rwPanelMsg = "side panel: " + String(e && e.message || e); applyRunway(); });
+      });
+      const tab = ccEl("a", "", "↗ tab");
+      tab.href = hqUrl("/hq");
+      tab.target = "_blank";
+      tab.title = "HQ in a new tab";
+      const x = ccEl("button", "bce-rw__btn", "–");
       x.type = "button";
-      x.addEventListener("click", () => { rwPanelOpen = false; applyRunway(); });
-      top.append(ccEl("b", "", "Suggested replies"), hq, x);
-      panel.append(top, ccEl("div", "bce-rwpanel__err"), ccEl("div", "bce-rwpanel__list"));
+      x.title = "collapse";
+      x.addEventListener("click", () => rwSetOpen(false));
+      const all = ccEl("button", "bce-rw__btn bce-rwpanel__all");
+      all.type = "button";
+      all.addEventListener("click", () => {
+        const shown = rwVisible();
+        if (rwBatch && !rwBatch.armed && rwBatch.files.some((f) => rwDrafts.some((d) => d.file === f && rwBusy(d)))) return;
+        if (!rwBatch?.armed) { rwBatch = { files: shown.map((d) => d.file), armed: Date.now() }; setTimeout(applyRunway, 5100); return applyRunway(); }
+        if (Date.now() - rwBatch.armed > 5000) { rwBatch = null; return applyRunway(); }
+        rwBatch.armed = 0;
+        rwRefresh(shown.filter((d) => rwBatch.files.includes(d.file)));
+      });
+      top.append(ccEl("b", "", "✨ Suggested replies"), all, side, tab, x);
+      const bar = ccEl("div", "bce-rwpanel__bar");
+      const q = ccEl("input", "bce-rwpanel__q");
+      q.type = "search";
+      q.placeholder = "search title and text…";
+      q.dir = "auto";
+      q.value = rwUi.q;
+      q.addEventListener("keydown", (e) => e.stopPropagation());
+      q.addEventListener("input", () => { rwUi.q = q.value; rwSaveUi(); applyRunway(); });
+      const sort = ccEl("select", "bce-rwpanel__sort");
+      for (const [k, t] of Object.entries(RW_SORTS)) { const o = ccEl("option", "", t); o.value = k; sort.append(o); }
+      sort.value = rwUi.sort in RW_SORTS ? rwUi.sort : "newest";
+      sort.addEventListener("change", () => { rwUi.sort = sort.value; rwSaveUi(); applyRunway(); });
+      bar.append(q, sort);
+      const dl = ccEl("datalist");
+      dl.id = "bce-rw-tags";
+      panel.append(top, bar, ccEl("div", "bce-rwpanel__chips"), ccEl("div", "bce-rwpanel__count"),
+        ccEl("div", "bce-rwpanel__err"), ccEl("div", "bce-rwpanel__list"), dl);
       document.body.append(panel);
     }
-    panel.querySelector(".bce-rwpanel__err").textContent = rwError;
-    // newest first; the ones for this page float to the top
-    const order = [...rwDrafts].reverse().sort((a, b) => rwMatches(b, location.href) - rwMatches(a, location.href));
-    rwRows(panel.querySelector(".bce-rwpanel__list"), order);
+    panel.querySelector(".bce-rwpanel__err").textContent = rwError || rwPanelMsg;
+    const all = panel.querySelector(".bce-rwpanel__all");
+    const live = rwBatch && !rwBatch.armed ? rwBatch.files.filter((f) => rwDrafts.some((d) => d.file === f && rwBusy(d))).length : 0;
+    if (rwBatch?.armed && Date.now() - rwBatch.armed > 5000) rwBatch = null;
+    all.textContent = rwBatch?.armed ? `confirm: refresh ${rwBatch.files.length}?`
+      : live ? `↻ ${rwBatch.files.length - live}/${rwBatch.files.length}` : `↻ Refresh all (${rwVisible().length})`;
+    all.classList.toggle("bce-rw__btn--armed", !!rwBatch?.armed);
+    all.title = "re-read every thread shown below and update its draft, one at a time";
+    rwFilterChips(panel.querySelector(".bce-rwpanel__chips"));
+    const dl = panel.querySelector("#bce-rw-tags");
+    const tags = [...new Set([...rwDrafts.flatMap((d) => d.tags || []), ...rwUi.tagsSeen])];
+    if (dl.dataset.sig !== tags.join("|")) {
+      dl.dataset.sig = tags.join("|");
+      dl.replaceChildren(...tags.map((t) => { const o = ccEl("option"); o.value = t; return o; }));
+    }
+    const shown = rwVisible();
+    const count = panel.querySelector(".bce-rwpanel__count");
+    count.textContent = "";
+    const narrowed = rwUi.filters.length || rwUi.q.trim();
+    if (narrowed) {
+      const clear = ccEl("a", "bce-rwpanel__clear", "clear filters");
+      clear.href = "#";
+      clear.addEventListener("click", (e) => { e.preventDefault(); rwClearFilters(); });
+      count.append(shown.length ? `${shown.length} of ${rwDrafts.length} · ` : "no suggestions match · ", clear);
+    }
+    rwRows(panel.querySelector(".bce-rwpanel__list"), shown);
   }
 
   function removeRunway() {

@@ -51,7 +51,7 @@ window.addEventListener("load", async () => {
   out("fab", q(".bce-rwfab")?.textContent);
   if (location.hash === "#shot") { q(".bce-rwfab").click(); await wait(300); return; }
   q(".bce-rwfab").click(); await wait(200);
-  out("panelRowsAreLinks", [...document.querySelectorAll(".bce-rwpanel .bce-rw")].every((r) => r.tagName === "A" && !r.querySelector("button")));
+  out("panelRowsHaveLinks", [...document.querySelectorAll(".bce-rwpanel .bce-rw")].every((r) => r.querySelector("a.bce-rw__link")));
   q(".bce-rwfab").click(); await wait(100);
 
   // edit in the composer -> one debounced "edited" event with before/after

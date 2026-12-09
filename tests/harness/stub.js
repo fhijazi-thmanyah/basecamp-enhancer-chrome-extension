@@ -2,6 +2,7 @@
 Object.defineProperty(document, "hidden", { get: () => true });
 Object.defineProperty(document, "visibilityState", { get: () => "hidden" });
 window.__log = [];
+window.__local = JSON.parse(sessionStorage.getItem("bceLocal") || "{}");
 const drafts = [
   { file: "a.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/1/messages/222#__recording_333", project: null, age: "2h",
     body: "هلا محمود، تمام نمشي بحل Databricks + Metabase\n\n- الجدول جاهز\n- باقي الداشبورد",
@@ -14,6 +15,24 @@ window.__drafts = drafts;
 // reply.html lives on its own thread (messages/223) with one draft of its own
 if (location.pathname.includes("/messages/223")) drafts.splice(0, drafts.length,
   { file: "r.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/1/messages/223", project: null, age: "1h", body: "رد مقترح", html: "<p>رد مقترح</p>" });
+// panel.html (messages/224): the filter/sort/tag/version/refresh fixtures, shaped like /api/runway
+const now = Date.now() / 1000;
+const P = (file, o) => ({ file, kind: "comment", project: null, age: "1h", html: "<p>x</p>", tags: [], version: 1,
+  versions: [{ v: 1, by: "claude:drafted", at: new Date((now - 7200) * 1000).toISOString() }], ...o });
+if (location.pathname.includes("/messages/224")) drafts.splice(0, drafts.length,
+  P("p1.md", { target: "https://app.basecamp.com/4149173/buckets/5/card_tables/cards/501", body: "هلا عمّار، التنبيه جاهز", created: now - 600, drafted: now - 60,
+    thread: { title: "مراقبة Pixop", board: "مخيم الكشافة", created: now - 86400 * 9, last_active: now - 300, last_by: "عمار", waiting: true, new_lines: 2 },
+    labels: { project: "فرقة البث", kind: "comment", people: ["عمار الطحان"], age: "<1h", board: "مخيم الكشافة", waiting: true, replied: false, edited: false, update: false },
+    tags: ["urgent"] }),
+  P("p2.md", { kind: "chat", target: "777", project: "6", body: "تمام نكمل بكرة", created: now - 90000, drafted: now - 80000,
+    thread: { title: "نعيم", board: "ping", last_active: now - 50000, waiting: false, new_lines: 0 },
+    labels: { project: "نعيم", kind: "ping", people: [], age: ">24h", board: "ping", waiting: false, replied: true, edited: true, update: true },
+    suggested: { by: "amend", at: "t", body: "s", html: "<p>s</p>" }, version: 2,
+    versions: [{ v: 1, by: "claude:drafted", at: new Date((now - 90000) * 1000).toISOString() }, { v: 2, by: "faris", at: new Date((now - 3000) * 1000).toISOString() }] }),
+  P("p3.md", { target: "https://app.basecamp.com/4149173/buckets/5/todos/503", body: "the dashboard is live", created: now - 7200, drafted: now - 7000,
+    thread: { title: "Dashboard todo", board: "todos", created: now - 86400, last_active: now - 3600, waiting: true, new_lines: 1 },
+    labels: { project: "فرقة البث", kind: "comment", people: [], age: "today", board: "todos", waiting: true, replied: false, edited: false, update: false } }));
+const bodies = { "p2.md": ["تمام نكمل بكرة (v1)", "تمام نكمل بكرة"] };
 window.__events = []; // posthog.capture calls: the training-signal events under test
 const ph = new Proxy(function () {}, {
   get: (_, k) => (k === "capture" ? (e, props) => window.__events.push({ e, ...props }) : ph),
@@ -42,6 +61,7 @@ window.chrome = {
         return { ok: true, session: "hq-draft-reply-messages-222-1", reused: false };
       }
       if (msg.type === "hqDraftCancel") return { ok: true };
+      if (msg.type === "openSidePanel") return { ok: true };
       if (msg.type === "hqAction") {
         const p = msg.payload;
         if (["send", "reject", "posted"].includes(p.action)) { const i = drafts.findIndex((d) => d.file === p.file); drafts.splice(i, 1); }
@@ -51,6 +71,14 @@ window.chrome = {
         }
         if (p.action === "revise") return { ok: true, body: "revised: " + p.instruction, html: "<p>revised: " + p.instruction + "</p>" };
         const d = drafts.find((x) => x.file === p.file);
+        if (p.action === "tag") { d.tags = p.tags; return { ok: true, tags: p.tags }; }
+        if (p.action === "refresh") { // HQ's queue: queued now, done (new version) a moment later
+          for (const f of p.files) { const x = drafts.find((y) => y.file === f); x.revising = { state: "queued", msg: "waiting for its turn" };
+            setTimeout(() => Object.assign(x, { revising: { state: "done", msg: "refreshed", at: 1 }, version: x.version + 1, body: x.body + " (refreshed)" }), 600); }
+          return { ok: true, queued: p.files };
+        }
+        if (p.action === "version_get") return { ok: true, v: p.version, body: bodies[p.file][p.version - 1], html: "<p>v</p>" };
+        if (p.action === "version_restore") { Object.assign(d, { body: bodies[p.file][p.version - 1], version: d.version + 1 }); return { ok: true, body: d.body, html: "<p>r</p>" }; }
         // like HQ: a save rewrites the file, so the next poll serves his text back
         if (p.action === "edit" && d && p.html) { Object.assign(d, { body: "md:" + p.html, html: p.html }); return { ok: true, body: d.body, html: d.html }; }
         if (p.action === "apply_suggestion" && d) { Object.assign(d, { body: d.suggested.body, html: d.suggested.html, suggested: null }); return { ok: true, body: d.body, html: d.html }; }
@@ -62,7 +90,11 @@ window.chrome = {
   },
   storage: {
     sync: { get: (d, cb) => cb(typeof d === "object" ? d : {}), set: () => {} },
-    local: { get: (k, cb) => cb({ bceCcFlags: { launcher: true, hqLink: true }, ccSessions: [] }), set: () => {} },
+    // a real store, so the panel's persisted state (bceRwUi) round-trips
+    local: {
+      get: (k, cb) => { const v = { bceCcFlags: { launcher: true, hqLink: true }, ccSessions: [], ...(typeof k === "object" && k), ...window.__local }; return cb ? cb(v) : Promise.resolve(v); },
+      set: (o) => { Object.assign(window.__local, JSON.parse(JSON.stringify(o))); },
+    },
     onChanged: { addListener: () => {} },
   },
 };

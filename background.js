@@ -151,15 +151,20 @@ const HANDLERS = {
   // that HQ parked beside a body he edited.
   hqAction: (msg) => {
     const p = msg.payload || {};
-    if (!["send", "edit", "revise", "reject", "posted", "apply_suggestion", "dismiss_suggestion"].includes(p.action)) {
+    if (!["send", "edit", "revise", "reject", "posted", "apply_suggestion", "dismiss_suggestion", "tag", "refresh", "version_get", "version_restore"].includes(p.action)) {
       return Promise.resolve({ ok: false, error: "action not allowed from the page" });
     }
     return hqCall("/api/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: p.action, file: p.file, body: p.body, html: p.html, base: p.base, instruction: p.instruction }),
+      body: JSON.stringify({ action: p.action, file: p.file, body: p.body, html: p.html, base: p.base, instruction: p.instruction, tags: p.tags, files: p.files, version: p.version }),
     });
   },
+  // "HQ ▸" in the panel: HQ inside Chrome's side panel (sidepanel.html iframes it).
+  // sidePanel.open needs the click's user gesture, so it is called before any await.
+  openSidePanel: (msg, sender) => sender.tab
+    ? chrome.sidePanel.open({ tabId: sender.tab.id }).then(() => ({ ok: true }))
+    : Promise.resolve({ ok: false, error: "no tab" }),
   // Kill a worker (HQ refuses non-hq-* sessions server-side)
   hqKill: (msg) => hqCall("/api/workers/action", {
     method: "POST",
@@ -168,9 +173,9 @@ const HANDLERS = {
   }),
 };
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const handler = msg && HANDLERS[msg.type];
   if (!handler) return; // not one of ours
-  handler(msg).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e && e.message || e) }));
+  handler(msg, sender).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e && e.message || e) }));
   return true; // keep the channel open for the async sendResponse
 });

@@ -1,11 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Basecamp Enhancer",
-  "version": "1.29.0",
+  "version": "1.30.0",
   "description": "Quality-of-life for Basecamp: relative timestamps, an Arabic RTL fix, one-click emoji reactions and a hover action bar.",
   "permissions": [
-    "storage"
+    "storage",
+    "sidePanel"
   ],
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
   "host_permissions": [
     "http://127.0.0.1:8377/*",
     "http://localhost:8377/*",

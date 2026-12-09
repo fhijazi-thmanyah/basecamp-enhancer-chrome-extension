@@ -25,6 +25,13 @@ if [ "${1:-}" = "--shot" ]; then
     --virtual-time-budget=8000 --screenshot="$(realpath -m "$2")" "$URL#shot" 2>/dev/null
 fi
 grep -q "DONE=true" <<<"$OUT" || { echo "FAIL: harness did not finish"; exit 1; }
+# panel.html: the Suggested-replies panel (search, sort, filter chips, tags, versions, refresh, collapse)
+mkdir -p "$WWW/4149173/buckets/1/messages/224"
+cp "$ROOT/tests/harness/panel.html" "$WWW/4149173/buckets/1/messages/224/index.html"
+P=$("$CHROME" --headless=new --disable-gpu --no-sandbox --virtual-time-budget=25000 --dump-dom \
+  "http://localhost:$PORT/4149173/buckets/1/messages/224/" 2>/dev/null | sed -n '/<pre id="out">/,/<\/pre>/p')
+echo "$P"
+grep -q "DONE=true" <<<"$P" && ! grep -q "=false\|^sort_.*=\"" <<<"$P" || { echo "FAIL: panel.html"; exit 1; }
 # reply.html: a collapsed box opens by itself; a #bce-reply link also scrolls + focuses it
 mkdir -p "$WWW/4149173/buckets/1/messages/223"
 cp "$ROOT/tests/harness/reply.html" "$WWW/4149173/buckets/1/messages/223/index.html"

@@ -7,13 +7,13 @@ cd "$(dirname "$0")/.."
 
 # Runtime files only — manifest at the root of the zip. Anything not listed here
 # (README/CLAUDE.md/icon.png/docs/tests/scripts) stays out of the upload.
-FILES=(manifest.json content.js background.js popup.html popup.js styles.css icons fonts vendor)
+FILES=(manifest.json content.js background.js popup.html popup.js sidepanel.html sidepanel.js styles.css icons fonts vendor)
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok()   { echo "  ok  $*"; }
 
 echo "== syntax =="
-for f in content.js background.js popup.js vendor/posthog.js; do
+for f in content.js background.js popup.js sidepanel.js vendor/posthog.js; do
   node --check "$f" >/dev/null || fail "$f does not parse"
   ok "$f"
 done
@@ -33,7 +33,7 @@ if len(m["description"]) > 132: bad(f'description is {len(m["description"])} cha
 if m["manifest_version"] != 3: bad("manifest_version must be 3")
 
 # Every path the manifest names must exist in the tree.
-refs = list(m["icons"].values()) + list(m["action"]["default_icon"].values()) + [m["action"]["default_popup"], m["background"]["service_worker"]]
+refs = list(m["icons"].values()) + list(m["action"]["default_icon"].values()) + [m["action"]["default_popup"], m["background"]["service_worker"], m["side_panel"]["default_path"]]
 for cs in m["content_scripts"]: refs += cs.get("js", []) + cs.get("css", [])
 for war in m["web_accessible_resources"]:
     refs += [r for r in war["resources"] if "*" not in r]
