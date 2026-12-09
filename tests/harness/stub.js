@@ -10,6 +10,7 @@ const drafts = [
   { file: "c.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/9/card_tables/cards/777", project: null, age: "5d", body: "unrelated card reply", html: "<p>unrelated card reply</p>" },
   { file: "0.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/1/messages/222", project: null, age: "9d", body: "older draft, same thread", html: "<p>older</p>" },
 ];
+window.__drafts = drafts;
 // reply.html lives on its own thread (messages/223) with one draft of its own
 if (location.pathname.includes("/messages/223")) drafts.splice(0, drafts.length,
   { file: "r.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/1/messages/223", project: null, age: "1h", body: "رد مقترح", html: "<p>رد مقترح</p>" });
@@ -49,6 +50,11 @@ window.chrome = {
           return { ok: true, author: "thmanyah-metrics" };
         }
         if (p.action === "revise") return { ok: true, body: "revised: " + p.instruction, html: "<p>revised: " + p.instruction + "</p>" };
+        const d = drafts.find((x) => x.file === p.file);
+        // like HQ: a save rewrites the file, so the next poll serves his text back
+        if (p.action === "edit" && d && p.html) { Object.assign(d, { body: "md:" + p.html, html: p.html }); return { ok: true, body: d.body, html: d.html }; }
+        if (p.action === "apply_suggestion" && d) { Object.assign(d, { body: d.suggested.body, html: d.suggested.html, suggested: null }); return { ok: true, body: d.body, html: d.html }; }
+        if (p.action === "dismiss_suggestion" && d) { Object.assign(d, { suggested: null, suggested_drop: null }); return { ok: true, body: d.body, html: d.html }; }
         return { ok: true, body: p.body, html: p.html };
       }
       return { ok: true, workers: [] };

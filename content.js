@@ -1588,7 +1588,12 @@
   // for better drafts. A send from the composer tells HQ (`posted`), which
   // archives the draft as .sent with the final text and the original in meta.
   const RW_EDITOR = "trix-editor, lexxy-editor, [contenteditable='true']";
-  const rwState = new Map(); // draft file -> {ed, html, original, last, at, edits, revisions, done}
+  // s.loaded = the text as loaded (the "untouched" test); s.last = telemetry's
+  // edit baseline (moves every 3 s pause, so it must never gate a reload: that
+  // is how a poll once overwrote his typing). s.body/s.html = what HQ holds;
+  // s.mine = HTML versions HQ returned for HIS saves, so they never look like a
+  // Claude update.
+  const rwState = new Map(); // draft file -> {ed, html, body, mine, loaded, saved, original, last, at, edits, revisions, done}
   let rwJumpAt = 0; // when a #bce-reply link scrolled to the box
   const rwRepliedHere = new Set(); // convoKeys he replied on in this tab: never auto-fill again
   const rwNewest = (ds) => ds.reduce((a, d) => (!a || d.file > a.file ? d : a), null);
@@ -1632,26 +1637,44 @@
     ed.dispatchEvent(new Event("bce-editor-load"));
     let s = rwState.get(d.file);
     if (!s || s.ed !== ed) {
-      s = { ed, edits: 0, revisions: 0, at: Date.now(), done: false };
+      s = { ed, edits: 0, revisions: 0, at: Date.now(), done: false, mine: new Set() };
       rwState.set(d.file, s);
       rwWatch(d, s);
     }
     s.html = html;
+    s.body = d.body;
     ed.classList.toggle("bce-rw-filled", !!html); // purple: this box holds Claude's suggestion
     // the bridge may fetch mention chips first; baseline once it says loaded
     return new Promise((ok) => {
       const t0 = Date.now();
       const done = () => (ed.getAttribute("data-bce-loaded") || Date.now() - t0 > 4000
-        ? setTimeout(() => { s.original = s.last = rwText(ed); ok(s); }, 80) : setTimeout(done, 50));
+        ? setTimeout(() => { s.original = s.last = s.loaded = s.saved = rwText(ed); ok(s); }, 80) : setTimeout(done, 50));
       done();
     });
   }
 
-  // Edits: one event per pause in typing (3 s), carrying the text before and after.
+  // Edits: saved to HQ ~1 s after he stops typing (the draft file follows his
+  // box, so every surface and every later rewrite starts from HIS text, and HQ
+  // stamps human_edited_at so automation only ever SUGGESTS over it); and one
+  // telemetry event per 3 s pause, carrying the text before and after.
   function rwWatch(d, s) {
-    let t = 0;
+    let t = 0, ts = 0;
+    const save = () => {
+      if (s.done || !s.ed.isConnected || s.saved === undefined) return;
+      const now = rwText(s.ed);
+      if (!now || now === s.saved) return;
+      rwAction({ action: "edit", file: d.file, html: rwHtml(s.ed), base: s.body }).then((r) => {
+        if (!r.ok) return;
+        s.saved = now;
+        s.body = r.body;
+        s.html = r.html;
+        s.mine.add(r.html);
+      });
+    };
     const changed = () => {
       if (!s.done) s.ed.classList.toggle("bce-rw-filled", !!rwText(s.ed));
+      clearTimeout(ts);
+      ts = setTimeout(save, 1000);
       clearTimeout(t);
       t = setTimeout(() => {
         if (s.done || !s.ed.isConnected) return;
@@ -1721,8 +1744,9 @@
     if (ed && !(s && s.ed === ed) && !rwText(ed) && !rwRepliedHere.has(convoKey(rwUrl(d) || d.url || ""))) {
       rwLoad(d, ed, d.html).then((st) => tele("rw_suggestion_loaded", rwProps(d, st, { original_html: d.html })));
       s = rwState.get(d.file);
-    } else if (s && s.ed === ed && !s.done && d.html !== s.html && rwText(ed) === s.last) {
+    } else if (s && s.ed === ed && !s.done && d.html !== s.html && !s.mine.has(d.html) && rwText(ed) === s.loaded) {
       // HQ rewrote the draft (the author's revision, the reconciler) and he has not typed since
+      // it loaded; if he has, rwOffer shows the new version and only a click applies it
       const pend = s.pendingRevise;
       s.pendingRevise = null;
       rwLoad(d, ed, d.html).then((st) => {
@@ -1734,7 +1758,7 @@
       });
     }
     const inBox = !!(s && s.ed === ed && ed);
-    if (bar && bar.dataset.inbox === String(inBox)) return;
+    if (bar && bar.dataset.inbox === String(inBox)) return rwOffer(bar, d, inBox ? s : null);
     if (!bar) { bar = ccEl("div", "bce-rw bce-rw--bar"); slot.append(bar); }
     bar.dataset.file = d.file;
     bar.dataset.inbox = String(inBox);
@@ -1798,7 +1822,8 @@
           const er = await run({ action: "edit", file: d.file, html: rwHtml(e) }, "saving your edits…");
           if (!er.ok) return;
           Object.assign(d, { body: er.body, html: er.html });
-          Object.assign(st, { html: er.html, original: before, last: before });
+          Object.assign(st, { html: er.html, body: er.body, original: before, last: before, loaded: before, saved: before });
+          st.mine.add(er.html);
         }
         const r = await run({ action: "revise", file: d.file, instruction }, "Claude is revising… (can take a minute)");
         if (!r.ok) return;
@@ -1809,6 +1834,12 @@
           msg.textContent = `sent to ${r.author} (the session that wrote it), the box updates when it rewrites`;
           revIn.value = "";
           return;
+        }
+        if (r.suggested || rwText(e) !== before) {
+          // he kept typing while Claude revised: his text stays, the revision is offered
+          msg.textContent = "you kept typing, so Claude's revision is offered above instead of replacing your text";
+          revIn.value = "";
+          return rwPoll();
         }
         Object.assign(d, { body: r.body, html: r.html });
         await rwLoad(d, e, r.html);
@@ -1853,6 +1884,47 @@
     });
     acts.append(reject);
     bar.append(head, acts, msg);
+    rwOffer(bar, d, inBox ? s : null);
+  }
+
+  // A newer version from Claude while his own edits are in the box: never
+  // applied by itself. Sources: HQ's parked suggestion (meta suggested_body,
+  // written by any automation once he edited), a suggested drop, or the file
+  // changing under an edited box.
+  function rwOffer(bar, d, s) {
+    const drift = s && !s.done && d.html !== s.html && !s.mine.has(d.html) && rwText(s.ed) !== s.loaded;
+    const kind = !s ? "" : d.suggested ? "suggested" : d.suggested_drop ? "drop" : drift ? "drift" : "";
+    const key = kind && kind + ":" + (d.suggested?.at || d.suggested_drop || d.html);
+    let note = bar.querySelector(":scope > .bce-rw__offer");
+    if ((note?.dataset.key || "") === key) return;
+    note?.remove();
+    if (!kind) return;
+    note = ccEl("div", "bce-rw__offer");
+    note.dataset.key = key;
+    const b = (label, fn) => { const x = ccEl("button", "bce-rw__btn", label); x.type = "button"; x.addEventListener("click", fn); return x; };
+    const load = async (r) => {
+      Object.assign(d, { body: r.body, html: r.html, suggested: null, suggested_drop: null });
+      await rwLoad(d, s.ed, r.html);
+      s.mine.add(r.html);
+      tele("rw_suggestion_update_applied", rwProps(d, s, { source: kind, after_text: s.original }));
+      note.remove();
+    };
+    const dismiss = async () => {
+      const r = await rwAction({ action: "dismiss_suggestion", file: d.file });
+      if (r.ok) { Object.assign(d, { suggested: null, suggested_drop: null }); note.remove(); }
+    };
+    if (kind === "drop") {
+      note.append(ccEl("span", "", "🗑 Claude thinks this draft is no longer needed: " + d.suggested_drop + " "), b("Keep it", dismiss));
+    } else {
+      const apply = kind === "drift"
+        ? () => load({ body: d.body, html: d.html })
+        : async () => { const r = await rwAction({ action: "apply_suggestion", file: d.file }); if (r.ok) load(r); };
+      note.append(ccEl("span", "", "✨ Claude updated this suggestion" + (kind === "suggested" && d.suggested.by ? " (" + d.suggested.by + ")" : "") + ". Your text is untouched. "),
+                  b("Use Claude's version", apply));
+      if (kind === "suggested") note.append(b("Dismiss", dismiss));
+      note.title = (kind === "suggested" ? d.suggested.body : d.body) || "";
+    }
+    bar.append(note);
   }
 
   // Panel row: where a pending draft lives, one click away. Editing happens in

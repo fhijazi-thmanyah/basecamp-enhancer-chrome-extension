@@ -61,6 +61,31 @@ window.addEventListener("load", async () => {
   const e1 = await until(() => ev("rw_suggestion_edited")[0]);
   out("editedEvent", !!e1 && e1.before_text.includes("تمام") && e1.after_text.includes("تمام جدا") && !e1.before_text.includes("جدا"));
 
+  // his edits are saved to HQ ~1 s after he stops typing (base = the body he started from)
+  const saves = window.__log.filter((m) => m.type === "hqAction" && m.payload.action === "edit");
+  out("liveSaved", saves.length >= 1 && saves[0].payload.file === "a.md" && saves[0].payload.html.includes("جدا") && saves[0].payload.base.startsWith("هلا محمود"));
+  // Claude rewrites the draft while his edits are in the box (the 2026-12-09 clobber):
+  // the box keeps his text, the bar offers the new version, a click applies it
+  const da = window.__drafts.find((x) => x.file === "a.md");
+  const mine = ed.textContent;
+  const offer = () => q("main .bce-rw .bce-rw__offer");
+  document.dispatchEvent(new Event("visibilitychange")); await wait(600);
+  out("ownSaveIsNotAnOffer", !offer() && ed.textContent === mine);
+  Object.assign(da, { body: "claude v2", html: "<p>claude v2</p>" });
+  document.dispatchEvent(new Event("visibilitychange")); await wait(600);
+  out("noClobberOnRewrite", ed.textContent === mine);
+  out("offerShown", !!offer() && offer().textContent.includes("Claude updated"));
+  btn(offer(), "Use Claude").click(); await wait(400);
+  out("offerApplied", ed.textContent === "claude v2" && !offer());
+  // a parked suggestion (automation over a human-edited body): offered, applied via HQ
+  ed.innerHTML = "<p>his again</p>"; ed.dispatchEvent(new Event("input")); await wait(1500);
+  Object.assign(da, { suggested: { by: "amend", at: "t1", body: "sugg", html: "<p>sugg body</p>" } });
+  document.dispatchEvent(new Event("visibilitychange")); await wait(600);
+  out("suggestionNoClobber", ed.textContent === "his again" && !!offer()?.textContent.includes("(amend)"));
+  btn(offer(), "Use Claude").click(); await wait(400);
+  out("suggestionApplied", ed.textContent === "sugg body" && window.__log.some((m) => m.type === "hqAction" && m.payload.action === "apply_suggestion"));
+  ed.innerHTML = ed.innerHTML.replace("sugg body", "تمام جدا"); ed.dispatchEvent(new Event("input")); await wait(1500);
+
   // revise: saves his edits first (edit with the composer HTML), then reloads the box
   const bar = q("main .bce-rw");
   bar.querySelector(".bce-rw__rev").value = "اختصرها";

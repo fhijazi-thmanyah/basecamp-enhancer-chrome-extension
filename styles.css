@@ -561,6 +561,8 @@ html[data-bce-font] body :not(code, pre, kbd, samp, code *, pre *) {
 }
 .bce-rw__msg { font-size: 12px; color: #b45309; }
 .bce-rw__msg:empty { display: none; }
+.bce-rw__offer { font-size: 12px; margin-top: 4px; padding: 4px 6px; border-radius: 6px; background: rgba(124, 92, 214, .12); }
+.bce-rw__offer .bce-rw__btn { margin-inline-start: 6px; }
 /* the exact comment a draft answers */
 .bce-rw-replyto { box-shadow: inset 4px 0 0 #7c5cd6; }
 .bce-rw-target { outline: 3px solid #7c5cd6; outline-offset: 4px; transition: outline-color 0.3s; }
