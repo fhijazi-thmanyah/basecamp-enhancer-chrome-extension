@@ -45,7 +45,10 @@ const PH_KEY = "phc_zNZ5vwprEnyTuy5wGYf9WgutaV4GZZaBmp9tubfykmoZ";
 const PH_HOST = "https://posthog.fhijazi.com";
 
 let phStarted = false;
-if (PH_KEY && typeof posthog !== "undefined") {
+// The popup paints first; PostHog starts in an idle slot and captures wait for one too.
+const phIdle = (fn) =>
+  window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 500 }) : setTimeout(fn, 50);
+if (PH_KEY && typeof posthog !== "undefined") phIdle(() => {
   phStarted = true;
   posthog.init(PH_KEY, {
     api_host: PH_HOST,
@@ -71,9 +74,13 @@ if (PH_KEY && typeof posthog !== "undefined") {
       });
     }
   });
-}
+});
 
 function tele(setting, value) {
+  phIdle(() => teleNow(setting, value));
+}
+
+function teleNow(setting, value) {
   if (!phStarted) return;
   // flip the SDK's opt state FIRST so turning off is silent (capture below
   // no-ops once opted out) and turning on reports itself

@@ -92,50 +92,38 @@
   const PH_UI = "https://us.posthog.com";
 
   let phStarted = false;
+  let phScheduled = false;
+  const phQueue = [];
+  const PH_QUEUE_MAX = 200;
+
+  // PostHog never runs on the page's critical path: the SDK starts after the
+  // load event in an idle slot, and every capture is deferred to an idle slot.
+  const phIdle = (fn) =>
+    window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 500 }) : setTimeout(fn, 50);
+  window.addEventListener("pagehide", () => phFlush());
+
+  function phAfterLoad(fn) {
+    if (document.readyState === "complete") phIdle(fn);
+    else window.addEventListener("load", () => phIdle(fn), { once: true });
+  }
+
+  function phFlush() {
+    if (!phStarted || !settings.telemetry) return;
+    while (phQueue.length) {
+      const [event, props] = phQueue.shift();
+      try { posthog.capture(event, props); } catch { /* SDK hiccup must not break the page */ }
+    }
+  }
 
   // Make the SDK state match settings.telemetry. Called once storage has
   // resolved and again on every settings change (live toggle, no reload).
   function phApply() {
     if (!PH_KEY || typeof posthog === "undefined") return;
-    if (!phStarted && settings.telemetry) {
-      phStarted = true;
-      posthog.init(PH_KEY, {
-        api_host: PH_HOST,
-        ui_host: PH_UI, // api_host is our proxy; toolbar/links belong to Cloud
-        defaults: "2026-05-30", // versioned SDK defaults (per PostHog's snippet)
-        persistence: "localStorage", // page localStorage; no cookies
-        capture_pageview: "history_change", // initial + Turbo pushState navigations
-        autocapture: true, // activity: clicks on the Basecamp UI
-        capture_dead_clicks: true,
-        capture_heatmaps: true,
-        // Full capture (v1.18.0): remote config stays ENABLED — autocapture and
-        // session replay only activate once the SDK has fetched it, so the old
-        // advanced_disable_decide/-feature_flags flags silently killed both.
-        // Replay also needs the project-side "Record user sessions" setting
-        // (enabled 2026-08-04); masking follows the project's remote config.
-        disable_session_recording: false,
-      });
-      posthog.register({ version: chrome.runtime.getManifest().version });
-      // CC-launcher gating rides on feature flags (fires on every flags load;
-      // send_event:false — a gate check isn't usage worth an event)
-      posthog.onFeatureFlags(() => {
-        const next = {
-          launcher: !!posthog.isFeatureEnabled("cc-launcher", { send_event: false }),
-          hqLink: !!posthog.isFeatureEnabled("cc-hq-link", { send_event: false }),
-        };
-        if (next.launcher !== ccFlags.launcher || next.hqLink !== ccFlags.hqLink) {
-          ccFlags = next;
-          if (ctxAlive()) try { chrome.storage.local.set({ bceCcFlags: next }); } catch { }
-          reconcile();
-        }
-      });
-      phIdentity().then((who) => {
-        if (who.email || who.id) {
-          posthog.identify(who.email || "bc:" + who.id, {
-            email: who.email || undefined, name: who.name || undefined,
-            basecamp_person_id: who.id || undefined,
-          });
-        }
+    if (!phStarted && settings.telemetry && !phScheduled) {
+      phScheduled = true;
+      phAfterLoad(() => {
+        phScheduled = false;
+        if (!phStarted && settings.telemetry) phStart();
       });
     }
     if (phStarted) {
@@ -147,6 +135,51 @@
         posthog.opt_out_capturing();
       }
     }
+    if (!settings.telemetry) phQueue.length = 0;
+  }
+
+  function phStart() {
+    phStarted = true;
+    posthog.init(PH_KEY, {
+      api_host: PH_HOST,
+      ui_host: PH_UI, // api_host is our proxy; toolbar/links belong to Cloud
+      defaults: "2026-05-30", // versioned SDK defaults (per PostHog's snippet)
+      persistence: "localStorage", // page localStorage; no cookies
+      capture_pageview: "history_change", // initial + Turbo pushState navigations
+      autocapture: true, // activity: clicks on the Basecamp UI
+      capture_dead_clicks: true,
+      capture_heatmaps: true,
+      // Full capture (v1.18.0): remote config stays ENABLED — autocapture and
+      // session replay only activate once the SDK has fetched it, so the old
+      // advanced_disable_decide/-feature_flags flags silently killed both.
+      // Replay also needs the project-side "Record user sessions" setting
+      // (enabled 2026-08-04); masking follows the project's remote config.
+      disable_session_recording: false,
+    });
+    posthog.register({ version: chrome.runtime.getManifest().version });
+    // CC-launcher gating rides on feature flags (fires on every flags load;
+    // send_event:false — a gate check isn't usage worth an event)
+    posthog.onFeatureFlags(() => {
+      const next = {
+        launcher: !!posthog.isFeatureEnabled("cc-launcher", { send_event: false }),
+        hqLink: !!posthog.isFeatureEnabled("cc-hq-link", { send_event: false }),
+      };
+      if (next.launcher !== ccFlags.launcher || next.hqLink !== ccFlags.hqLink) {
+        ccFlags = next;
+        if (ctxAlive()) try { chrome.storage.local.set({ bceCcFlags: next }); } catch { }
+        reconcile();
+      }
+    });
+    phIdentity().then((who) => {
+      if (who.email || who.id) {
+        posthog.identify(who.email || "bc:" + who.id, {
+          email: who.email || undefined, name: who.name || undefined,
+          basecamp_person_id: who.id || undefined,
+        });
+      }
+    });
+    phApply();
+    phFlush();
   }
 
   let phWho = null; // {id, email, name} — resolved once, cached in storage.local
@@ -185,7 +218,10 @@
   }
 
   function tele(event, props = {}) {
-    if (phStarted && settings.telemetry) posthog.capture(event, props);
+    if (!PH_KEY || !settings.telemetry) return;
+    if (phQueue.length >= PH_QUEUE_MAX) phQueue.shift();
+    phQueue.push([event, props]);
+    if (phStarted) phIdle(phFlush);
   }
 
   // Our own crashes (and only ours): both listeners filter on the extension's
