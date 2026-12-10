@@ -21,7 +21,7 @@ window.addEventListener("load", async () => {
   out("rows", qa(".bce-rwpanel .bce-rw--row").length);
   const bar = q(".bce-rwpanel__bar").getBoundingClientRect();
   const groups = qa(".bce-rwpanel__group");
-  out("firstChipsVisible", groups.length === 7 && groups.every((g) => {
+  out("firstChipsVisible", groups.length === 9 && groups.every((g) => {
     const c = shown(g)[0].getBoundingClientRect();
     return c.width > 0 && c.top >= bar.bottom && document.elementFromPoint(c.left + 3, c.top + c.height / 2)?.closest(".bce-rw-chip") === shown(g)[0];
   }));

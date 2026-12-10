@@ -10,7 +10,7 @@
 // Fixtures: stub.js (messages/224). Ends by reloading with ?reload (sort, size, position kept)
 // and ?clamp (an oversized saved geometry is pulled back into the viewport). ?second is a
 // second page instance in an iframe: it only renders, the parent inspects it.
-// Run at a 1200px-wide window, so the panel gets its real 860px default.
+// Run at a 1400px-wide window, so the panel gets its real 1180px default.
 const out = (k, v) => { document.getElementById("out").textContent += k + "=" + JSON.stringify(v) + "\n"; };
 const q = (s) => document.querySelector(s);
 const qa = (s) => [...document.querySelectorAll(s)];
@@ -95,7 +95,7 @@ window.addEventListener("load", async () => {
   hdr("title").click(); await wait(50);
   out("headerClickFlips", JSON.stringify(arrows()) === '["title▼"]' && rows().join(",") === "p3.md,p2.md,p1.md" && window.__local.bceRwUi.dir === "desc");
   hdr("project").click(); await wait(50);
-  out("oneArrowOnly", arrows().length === 1 && arrows()[0] === "project▲" && qa(".bce-rwpanel__sorter").length === 9);
+  out("oneArrowOnly", arrows().length === 1 && arrows()[0] === "project▲" && qa(".bce-rwpanel__sorter").length === 13);
   hdr("active").click(); await wait(50);
   out("backToActive", JSON.stringify(arrows()) === '["active▼"]' && rows().join(",") === "p1.md,p3.md,p2.md");
 
@@ -107,6 +107,33 @@ window.addEventListener("load", async () => {
   out("narrowColumns", ["active", "drafted", "created", "thread", "version"].every((k) => colW(k) <= 44) && colW("title") >= 380);
   out("shortHeaders", ["active", "drafted", "created", "thread", "version"].map((k) => hdr(k).textContent.replace(/ [▲▼]$/, "") + "|" + hdr(k).title).join(",")
     === "Act|Last active,Dft|Last drafted,New|Draft created,Thr|Thread created,v|Version" && hdr("active").textContent === "Act ▼");
+  // By / To / P / Due columns and the ask line (v1.37.0)
+  const rc = (f, col) => q(`.bce-rw--row[data-file="${f}"] [data-col="${col}"]`);
+  out("byColumn", rc("p1.md", "by").lastChild.textContent === "عمار" && rc("p1.md", "by").title === "عمار الطحان" && !!rc("p1.md", "by").querySelector(".bce-rw-av"));
+  out("toColumn", rc("p2.md", "to").querySelectorAll(".bce-rw-av").length === 2 && rc("p2.md", "to").textContent.endsWith("+1")
+    && rc("p2.md", "to").title === "نعيم أشلحي, هادي حفني, محمد عصام" && rc("p3.md", "to").children.length === 0);
+  const pc = (f) => rc(f, "prio");
+  out("priorityColumn", ["p1.md", "p2.md", "p3.md"].map((f) => pc(f).textContent).join(",") === "P1,P3,P2"
+    && pc("p1.md").title === "rule: عمار الطحان is his manager or a key stakeholder" && pc("p3.md").title === "Claude: asked a direct question"
+    && getComputedStyle(pc("p1.md").firstChild).color === "rgb(209, 36, 47)" && getComputedStyle(pc("p1.md").firstChild).backgroundColor === "rgba(0, 0, 0, 0)"
+    && !pc("p1.md").querySelector(".bce-rw-chip"));
+  out("dueColumn", /^\d{1,2} [A-Z][a-z]{2}$/.test(rc("p1.md", "due").textContent) && rc("p1.md", "due").classList.contains("bce-rw__due--late")
+    && !rc("p3.md", "due").classList.contains("bce-rw__due--late") && rc("p2.md", "due").textContent === "");
+  out("askLine", q('.bce-rw--row[data-file="p1.md"] .bce-rw__ask').textContent === "Ask: confirm the alert threshold"
+    && !q('.bce-rw--row[data-file="p2.md"] .bce-rw__ask'));
+  hdr("prio").click(); await wait(50);
+  out("prioSortP1First", rows().join(",") === "p1.md,p3.md,p2.md" && JSON.stringify(arrows()) === '["prio▲"]');
+  hdr("due").click(); await wait(50);
+  out("dueSortSoonestFirst", rows().join(",") === "p1.md,p3.md,p2.md");
+  hdr("due").click(); await wait(50);
+  out("dueSortFlips", rows().join(",") === "p2.md,p3.md,p1.md");
+  hdr("by").click(); await wait(50);
+  out("bySort", rows().join(",") === "p3.md,p1.md,p2.md");
+  q('.bce-rwpanel__chips .bce-rw-chip[data-f="to:هادي حفني"]').click(); await wait(50);
+  out("toFacetFilters", rows().join(",") === "p2.md" && !!q('.bce-rwpanel__chips .bce-rw-chip[data-f="by:جوانا التويم"] .bce-rw-av')
+    && qa(".bce-rwpanel__dim").map((x) => x.textContent).join(",").includes("by,to"));
+  q('.bce-rwpanel__chips .bce-rw-chip[data-f="to:هادي حفني"]').click(); await wait(50);
+  hdr("active").click(); await wait(50);
   out("timeMissingIsEmpty", cell("p2.md", "thread").textContent === "" && cell("p2.md", "thread").title === "");
 
   // search: Arabic-safe (ّ shadda + alef forms ignored)
@@ -200,7 +227,7 @@ window.addEventListener("load", async () => {
   // move and resize (v1.35.0)
   const ptr = (el, type, x, y) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y }));
   const drag = async (el, x, y, dx, dy) => { ptr(el, "pointerdown", x, y); ptr(el, "pointermove", x + dx, y + dy); ptr(el, "pointerup", x + dx, y + dy); await wait(30); };
-  const def = Math.min(860, innerWidth - 32);
+  const def = Math.min(1180, innerWidth - 32);
   out("defaultWidth", Math.abs(rect().width - def) < 1 && !window.__local.bceRwUi.geo);
   let r0 = rect();
   const east = q('.bce-rwpanel__rz[data-rz="e"]');
