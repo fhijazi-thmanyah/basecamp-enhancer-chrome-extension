@@ -95,7 +95,7 @@ window.addEventListener("load", async () => {
   hdr("title").click(); await wait(50);
   out("headerClickFlips", JSON.stringify(arrows()) === '["title▼"]' && rows().join(",") === "p3.md,p2.md,p1.md" && window.__local.bceRwUi.dir === "desc");
   hdr("project").click(); await wait(50);
-  out("oneArrowOnly", arrows().length === 1 && arrows()[0] === "project▲" && qa(".bce-rwpanel__sorter").length === 13);
+  out("oneArrowOnly", arrows().length === 1 && arrows()[0] === "project▲" && qa(".bce-rwpanel__sorter").length === 14);
   hdr("active").click(); await wait(50);
   out("backToActive", JSON.stringify(arrows()) === '["active▼"]' && rows().join(",") === "p1.md,p3.md,p2.md");
 
@@ -133,6 +133,31 @@ window.addEventListener("load", async () => {
   out("toFacetFilters", rows().join(",") === "p2.md" && !!q('.bce-rwpanel__chips .bce-rw-chip[data-f="by:جوانا التويم"] .bce-rw-av')
     && qa(".bce-rwpanel__dim").map((x) => x.textContent).join(",").includes("by,to"));
   q('.bce-rwpanel__chips .bce-rw-chip[data-f="to:هادي حفني"]').click(); await wait(50);
+  // Wait + nudges (v1.38.0)
+  out("waitColumn", rc("p1.md", "wait").textContent === "3d×2" && rc("p1.md", "wait").title === "asked 3 days ago, followed up 2 times"
+    && rc("p3.md", "wait").textContent === "<1d" && rc("p3.md", "wait").title === "asked today" && rc("p2.md", "wait").textContent === ""
+    && getComputedStyle(rc("p1.md", "wait").querySelector(".bce-rw__nudge")).fontSize === "9.5px");
+  hdr("wait").click(); await wait(50);
+  out("waitSortLongestFirst", rows().join(",") === "p1.md,p3.md,p2.md" && JSON.stringify(arrows()) === '["wait▼"]');
+  hdr("wait").click(); await wait(50);
+  out("waitSortFlips", rows().join(",") === "p2.md,p3.md,p1.md");
+  // squad + topic: filter groups; topic is a muted tag in Labels (not a chip), squad a third line under Board/Project
+  const dims = qa(".bce-rwpanel__dim").map((x) => x.textContent);
+  out("squadTopicFacets", dims.includes("squad") && dims.includes("topic") && !dims.includes("people")
+    && !!q('.bce-rwpanel__chips .bce-rw-chip[data-f="squad:البث"]') && !!q('.bce-rwpanel__chips .bce-rw-chip[data-f="topic:dashboard"]'));
+  const tp = q('.bce-rw--row[data-file="p1.md"] [data-col="labels"] .bce-rw-topic');
+  out("topicTagNotAChip", tp?.textContent === "Pixop alerts" && !tp.classList.contains("bce-rw-chip") && getComputedStyle(tp).backgroundColor === "rgba(0, 0, 0, 0)");
+  out("squadLine", q('.bce-rw--row[data-file="p1.md"] [data-col="board"] .bce-rw__squad')?.textContent === "البث" && !q('.bce-rw--row[data-file="p2.md"] .bce-rw__squad'));
+  tp.click(); await wait(50);
+  out("topicTagFilters", rows().join(",") === "p1.md");
+  tp.isConnected ? tp.click() : q('.bce-rw--row[data-file="p1.md"] .bce-rw-topic').click(); await wait(50);
+  out("noPersonChipsInLabels", !q('.bce-rw__labels [data-f^="person:"], .bce-rw__labels [data-f^="by:"], .bce-rw__labels [data-f^="to:"]'));
+  // the ask line follows the body's direction; ↻ sits on the title line
+  const textBox = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+  const askEdge = (f, side) => Math.abs(textBox(q(`.bce-rw--row[data-file="${f}"] .bce-rw__ask`))[side] - textBox(q(`.bce-rw--row[data-file="${f}"] .bce-rw__preview`))[side]);
+  out("askAligned", askEdge("p1.md", "right") < 2 && askEdge("p3.md", "left") < 2);
+  const tl = q('.bce-rw--row[data-file="p1.md"] .bce-rw__tag').getBoundingClientRect(), rf = q('.bce-rw--row[data-file="p1.md"] .bce-rw-refresh').getBoundingClientRect();
+  out("refreshOnTitleLine", Math.abs(rf.top - tl.top) < 8);
   hdr("active").click(); await wait(50);
   out("timeMissingIsEmpty", cell("p2.md", "thread").textContent === "" && cell("p2.md", "thread").title === "");
 

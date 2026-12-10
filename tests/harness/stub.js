@@ -57,6 +57,8 @@ if (location.pathname.includes("/messages/225")) for (const d of drafts) d.label
 const day = (n) => new Date((now + n * 86400) * 1000).toISOString().slice(0, 10);
 const who = (id, name) => ({ id, name, avatar_url: null });
 if (location.pathname.includes("/messages/224")) {
+  Object.assign(drafts[0], { waiting_days: 3.2, nudges: 2, squad: "البث", topic: "Pixop alerts" });
+  Object.assign(drafts[2], { waiting_days: 0.4, nudges: 0, topic: "dashboard" });
   Object.assign(drafts[0], { by: [who(5, "عمار الطحان")], to: [who(5, "عمار الطحان")], ask: "confirm the alert threshold", due: day(-1),
     priority: { level: "P1", reason: "عمار الطحان is his manager or a key stakeholder", source: "rules" } });
   Object.assign(drafts[1], { by: [who(8, "نعيم أشلحي")], to: [who(8, "نعيم أشلحي"), who(9, "هادي حفني"), who(10, "محمد عصام")],
@@ -66,7 +68,8 @@ if (location.pathname.includes("/messages/224")) {
 }
 if (location.pathname.includes("/messages/225")) drafts.forEach((d, i) => Object.assign(d, {
   by: [who(100 + (i % 15), PEOPLE[i % 15])], to: [who(100 + (i % 15), PEOPLE[i % 15]), who(200 + (i % 4), PEOPLE[(i + 3) % 15])],
-  priority: { level: ["P1", "P2", "P3"][i % 3], reason: "r", source: i % 2 ? "claude" : "rules" }, ...(i % 4 ? {} : { due: day(i - 8), ask: "ask " + i }) }));
+  priority: { level: ["P1", "P2", "P3"][i % 3], reason: "r", source: i % 2 ? "claude" : "rules" }, ...(i % 4 ? {} : { due: day(i - 8), ask: "ask " + i }),
+  squad: ["البث", "الاستكشاف", null][i % 3], topic: ["Amplitude", "CH01 alerts", "AWS IDR", null][i % 4], waiting_days: i % 3 ? i / 2 : null, nudges: i % 5 }));
 const bodies = { "p2.md": ["تمام نكمل بكرة (v1)", "تمام نكمل بكرة"] };
 window.__events = []; // posthog.capture calls: the training-signal events under test
 const ph = new Proxy(function () {}, {

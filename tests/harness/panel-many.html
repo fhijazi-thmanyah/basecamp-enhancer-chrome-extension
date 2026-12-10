@@ -5,9 +5,9 @@
 <main class="perma" style="width:700px;margin:0 auto"><h1>panel, many drafts</h1></main>
 <pre id="out"></pre>
 <script>
-// v1.33.0: with real-data volume (28 drafts, 15 people) every filter group stays on one line,
+// v1.33.0: with real-data volume (28 drafts, 15 people in the "by" group) every filter group stays on one line,
 // nothing slides under the search box, and "+N more" expands a group in place.
-// Fixtures: stub.js (messages/225).
+// Fixtures: stub.js (messages/225). Run at a 1400px window so every column is visible.
 const out = (k, v) => { document.getElementById("out").textContent += k + "=" + JSON.stringify(v) + "\n"; };
 const q = (s) => document.querySelector(s);
 const qa = (s) => [...document.querySelectorAll(s)];
@@ -21,13 +21,13 @@ window.addEventListener("load", async () => {
   out("rows", qa(".bce-rwpanel .bce-rw--row").length);
   const bar = q(".bce-rwpanel__bar").getBoundingClientRect();
   const groups = qa(".bce-rwpanel__group");
-  out("firstChipsVisible", groups.length === 9 && groups.every((g) => {
+  out("firstChipsVisible", groups.length === 10 && groups.every((g) => {
     const c = shown(g)[0].getBoundingClientRect();
     return c.width > 0 && c.top >= bar.bottom && document.elementFromPoint(c.left + 3, c.top + c.height / 2)?.closest(".bce-rw-chip") === shown(g)[0];
   }));
-  const chipH = shown(group("people"))[0].getBoundingClientRect().height;
+  const chipH = shown(group("by"))[0].getBoundingClientRect().height;
   out("oneLinePerGroup", groups.every((g) => g.getBoundingClientRect().height < chipH * 1.6));
-  const people = group("people"), more = people.querySelector(".bce-rw-more");
+  const people = group("by"), more = people.querySelector(".bce-rw-more");
   out("peopleHasMore", !more.hidden && /^\+\d+ more ▾$/.test(more.textContent) && shown(people).length + Number(more.textContent.match(/\d+/)[0]) === 15);
   // the expander is a control, not a chip: no chip class, no pill background or border
   const ms = getComputedStyle(more), cs = getComputedStyle(shown(people)[0]);
@@ -35,20 +35,29 @@ window.addEventListener("load", async () => {
     && cs.borderTopStyle !== "none" && ms.backgroundColor !== cs.backgroundColor);
   // avatars: a loaded image where HQ sent a URL, initials (and no img) where it did not or it failed
   await wait(300);
-  const av = (n) => qa(".bce-rwpanel__chips .bce-rw-chip").find((c) => c.dataset.f === "person:" + n)?.querySelector(".bce-rw-av");
+  const av = (n) => qa(".bce-rwpanel__chips .bce-rw-chip").find((c) => c.dataset.f === "by:" + n)?.querySelector(".bce-rw-av");
   out("avatarLoaded", av("عبدالهادي")?.querySelector("img")?.naturalWidth > 0 && av("عبدالهادي").getBoundingClientRect().width === 16);
   out("avatarFailedShowsInitials", !av("عبدالقدوس").querySelector("img") && av("عبدالقدوس").textContent === "ع");
   out("avatarMissingShowsInitials", !av("أحمد العطوان").querySelector("img") && av("أحمد العطوان").textContent === "أ\u200cا");
-  out("rowChipsHaveAvatars", !!q('.bce-rwpanel .bce-rw--row .bce-rw-chip[data-f^="person:"] .bce-rw-av'));
+  out("rowByHasAvatar", !!q('.bce-rwpanel .bce-rw--row [data-col="by"] .bce-rw-av'));
+  // v1.38.0: no "people" group (by/to cover it), no person chips in Labels, To avatars fully inside their cell
+  out("noPeopleFacet", !qa(".bce-rwpanel__dim").some((x) => x.textContent === "people") && !q('.bce-rwpanel [data-f^="person:"]'));
+  out("noPeopleInLabels", !q('.bce-rw__labels [data-f^="by:"], .bce-rw__labels [data-f^="to:"], .bce-rw__labels [data-f^="person:"]'));
+  const toCells = qa('.bce-rwpanel .bce-rw--row [data-col="to"]').filter((c) => c.offsetParent);
+  const toInside = toCells.length > 0 && toCells.every((c) => {
+    const r = c.getBoundingClientRect();
+    return [...c.querySelectorAll(".bce-rw-av")].every((a) => { const x = a.getBoundingClientRect(); return x.height === 16 && x.top >= r.top - 0.5 && x.bottom <= r.bottom + 0.5; });
+  });
+  out("toAvatarsInsideCell", toInside);
   more.click(); await wait(50);
-  const open = group("people");
-  out("openGroupSaved", window.__local.bceRwUi.openDims.includes("person"));
+  const open = group("by");
+  out("openGroupSaved", window.__local.bceRwUi.openDims.includes("by"));
   out("moreExpands", open.classList.contains("bce-rwpanel__group--open") && shown(open).length === 15 && open.querySelector(".bce-rw-more").textContent === "less ▴");
   open.querySelector(".bce-rw-more").click(); await wait(50);
-  out("lessCollapses", !group("people").classList.contains("bce-rwpanel__group--open") && shown(group("people")).length < 15);
-  const last = shown(group("people")).pop(), f = last.dataset.f;
+  out("lessCollapses", !group("by").classList.contains("bce-rwpanel__group--open") && shown(group("by")).length < 15);
+  const last = shown(group("by")).pop(), f = last.dataset.f;
   last.click(); await wait(50);
-  out("selectedFirst", shown(group("people"))[0].dataset.f === f && shown(group("people"))[0].classList.contains("bce-rw-chip--on"));
+  out("selectedFirst", shown(group("by"))[0].dataset.f === f && shown(group("by"))[0].classList.contains("bce-rw-chip--on"));
   const bar2 = q(".bce-rwpanel__bar").getBoundingClientRect(), list = q(".bce-rwpanel__list").getBoundingClientRect();
   const lastGroup = qa(".bce-rwpanel__group").pop().getBoundingClientRect();
   out("noOverlap", lastGroup.bottom <= list.top + 1 && qa(".bce-rwpanel__group")[0].getBoundingClientRect().top >= bar2.bottom);

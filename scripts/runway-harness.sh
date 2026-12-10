@@ -35,7 +35,7 @@ grep -q "DONE=true" <<<"$P" && ! grep -q "=false\|^sort_.*=\"" <<<"$P" || { echo
 # panel-many.html: 28 drafts / 15 people; filter groups stay one line, nothing under the search box
 mkdir -p "$WWW/4149173/buckets/1/messages/225"
 cp "$ROOT/tests/harness/panel-many.html" "$WWW/4149173/buckets/1/messages/225/index.html"
-M=$("$CHROME" --headless=new --disable-gpu --no-sandbox --virtual-time-budget=10000 --dump-dom \
+M=$("$CHROME" --headless=new --disable-gpu --no-sandbox --window-size=1400,900 --virtual-time-budget=10000 --dump-dom \
   "http://localhost:$PORT/4149173/buckets/1/messages/225/" 2>/dev/null | sed -n '/<pre id="out">/,/<\/pre>/p')
 echo "$M"
 grep -q "DONE=true" <<<"$M" && ! grep -q "=false" <<<"$M" || { echo "FAIL: panel-many.html"; exit 1; }

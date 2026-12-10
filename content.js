@@ -2038,8 +2038,9 @@
   const RW_SORTS = { title: ["Title", "Title"], board: ["Board", "Board"], project: ["Project", "Project"], active: ["Act", "Last active"],
     drafted: ["Dft", "Last drafted"], created: ["New", "Draft created"], thread: ["Thr", "Thread created"], version: ["v", "Version"],
     session: ["◉", "Claude session (running, waiting, idle, dead)"], by: ["By", "By: whose message this answers"],
-    to: ["To", "To: who the reply addresses"], prio: ["P", "Priority (P1 first)"], due: ["Due", "Due date"] };
-  const RW_ASC = new Set(["title", "board", "project", "session", "by", "to", "prio", "due"]);
+    to: ["To", "To: who the reply addresses"], prio: ["P", "Priority (P1 first)"], due: ["Due", "Due date"],
+    wait: ["Wait", "Waiting on you: days since their first message after your last reply (longest first)"] };
+  const RW_ASC = new Set(["title", "board", "project", "session", "by", "to", "prio", "due"]); // wait: longest first
   const RW_PRIO = { P1: 1, P2: 2, P3: 3 };
   const rwDueT = (d) => (d.due ? Date.parse(d.due + "T23:59:59+03:00") : Infinity); // a due date ends at Riyadh midnight
   // HQ's session_state -> the dot: [class, words]; order = the Session sort groups
@@ -2064,7 +2065,8 @@
   }
   const rwStamp = (t) => (t ? new Date(t * 1000).toLocaleString("en-GB", { timeZone: "Asia/Riyadh", dateStyle: "medium", timeStyle: "short" }) + " Riyadh" : "");
   const RW_STATES = { waiting: "waiting on you", replied: "you replied since", edited: "edited by you", update: "Claude update waiting" };
-  const RW_DIMS = [["state", "state"], ["kind", "kind"], ["project", "project"], ["board", "board"], ["age", "age"], ["by", "by"], ["to", "to"], ["person", "people"], ["tag", "tags"]];
+  const RW_DIMS = [["state", "state"], ["kind", "kind"], ["project", "project"], ["board", "board"], ["squad", "squad"], ["topic", "topic"],
+    ["age", "age"], ["by", "by"], ["to", "to"], ["tag", "tags"]];
   const RW_PEOPLE_DIMS = new Set(["person", "by", "to"]); // chips with an avatar
   const rwName = (d) => d.thread?.title || rwTitle(d);
   // "5m" / "3h" / "2d" from an epoch in seconds
@@ -2084,7 +2086,7 @@
     const L = d.labels || {};
     return [["kind", L.kind || d.kind], ["project", L.project], ["board", L.board], ["age", L.age],
       ...Object.keys(RW_STATES).filter((k) => L[k]).map((k) => ["state", k]),
-      ...(L.people || []).map((x) => ["person", x]),
+      ["squad", d.squad], ["topic", d.topic],
       ...(d.by || []).map((p) => ["by", p.name]), ...(d.to || []).map((p) => ["to", p.name]),
       ...(d.tags || []).map((t) => ["tag", t])].filter(([, v]) => v).map(([k, v]) => k + ":" + v);
   }
@@ -2111,6 +2113,7 @@
       to: txt((d) => d.to?.[0]?.name),
       prio: (a, b) => (RW_PRIO[a.priority?.level] || 4) - (RW_PRIO[b.priority?.level] || 4) || by.active(a, b),
       due: (a, b) => (rwDueT(a) - rwDueT(b)) || by.active(a, b),
+      wait: num((d) => d.waiting_days == null ? -1 : d.waiting_days),
       project: txt((d) => d.labels?.project),
     };
     const key = rwSortKey(), sign = rwSortDir() === (RW_ASC.has(key) ? "asc" : "desc") ? 1 : -1;
@@ -2233,7 +2236,7 @@
   // Panel row: a link to the thread whose composer holds the draft (clicking it
   // collapses the panel), then its label chips (click = filter) and tags.
   const rwRowSig = (d) => JSON.stringify([rwName(d), d.body, d.labels, d.tags, rwUi.filters, d.version, !!d.suggested, d.revising, d.thread, d.session, d.session_state, d.session_url,
-    d.by, d.to, d.priority, d.ask, d.due,
+    d.by, d.to, d.priority, d.ask, d.due, d.waiting_days == null ? null : Math.floor(d.waiting_days), d.nudges, d.squad, d.topic,
     Object.values(RW_TIMES).map((f) => rwAge(f(d)))]);
   function rwRow(d) {
     const row = ccEl("div", "bce-rw bce-rw--row");
@@ -2248,12 +2251,26 @@
     head.append(ccEl("span", "bce-rw__tag", (d.kind === "chat" ? "chat · " : "") + rwName(d)), ccEl("span", "bce-rw__age",
       [t.last_by ? `(${t.last_by})` : "", t.new_lines ? `${t.new_lines} new` : ""].filter(Boolean).join(" · ")));
     a.append(head, ccEl("div", "bce-rw__preview", d.body.slice(0, 160)));
-    if (d.ask) a.append(ccEl("div", "bce-rw__ask", "Ask: " + d.ask));
-    const tools = ccEl("div", "bce-rw__chips");
+    if (d.ask) {
+      // aligned like the preview it belongs to: the body's direction, not the "Ask:" label's
+      const ask = ccEl("div", "bce-rw__ask", "Ask: " + d.ask);
+      ask.dir = /^[^A-Za-z\u0600-\u06FF]*[\u0600-\u06FF]/.test(d.body) ? "rtl" : "ltr";
+      a.append(ask);
+    }
+    // ↻ and its status sit on the title line, so a row is never taller than its labels
+    const tools = ccEl("div", "bce-rw__tools");
     tools.append(rwRefreshButton(d), rwStatus(d));
     const chips = ccEl("div", "bce-rw__cell bce-rw__chips bce-rw__labels");
     // board and project already have their own column
-    chips.append(...rwFacets(d).filter((f) => !["tag", "board", "project", "by", "to"].includes(rwDim(f))).map((f) => rwChip(f)));
+    // board/project/squad, by and to have their own columns; topic is a muted tag, not a label
+    chips.append(...rwFacets(d).filter((f) => !["tag", "board", "project", "squad", "topic", "by", "to"].includes(rwDim(f))).map((f) => rwChip(f)));
+    if (d.topic) {
+      const tp = ccEl("button", "bce-rw-topic", d.topic);
+      tp.type = "button";
+      tp.title = "topic: filter by it";
+      tp.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); rwToggle("topic:" + d.topic); });
+      chips.prepend(tp);
+    }
     for (const t of d.tags || []) {
       const x = ccEl("button", "bce-rw-chip bce-rw-chip__x", "×");
       x.type = "button";
@@ -2267,7 +2284,7 @@
     add.type = "button";
     add.addEventListener("click", (e) => { e.stopPropagation(); rwTagInput(d, add); });
     chips.append(add);
-    const title = ccEl("div", "bce-rw__cell");
+    const title = ccEl("div", "bce-rw__cell bce-rw__titleline");
     title.append(a, tools);
     // the whole cell opens the session (v1.36.0): its Remote Control page when HQ has
     // one, else HQ's own view of it (a relative path, on our HQ base); none = no link
@@ -2285,6 +2302,7 @@
     const where = ccEl("div", "bce-rw__cell bce-rw__where");
     where.dir = "auto";
     where.append(ccEl("div", "", d.labels?.board || ""), ccEl("div", "bce-rw__project", d.labels?.project || ""));
+    if (d.squad) where.append(ccEl("div", "bce-rw__project bce-rw__squad", d.squad));
     const times = Object.entries(RW_TIMES).map(([k, f]) => {
       const c = ccEl("div", "bce-rw__cell bce-rw__time", rwAge(f(d)));
       c.dataset.col = k;
@@ -2311,8 +2329,16 @@
     const due = ccEl("div", "bce-rw__cell bce-rw__time bce-rw__due",
       d.due ? new Date(d.due + "T12:00:00+03:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Riyadh" }) : "");
     if (d.due) { due.title = "due " + d.due; due.classList.toggle("bce-rw__due--late", rwDueT(d) < Date.now()); }
-    for (const [el, k] of [[where, "board"], [chips, "labels"], [byCell, "by"], [toCell, "to"], [prio, "prio"], [due, "due"], [sess, "session"]]) el.dataset.col = k;
-    row.append(title, where, chips, byCell, toCell, prio, due, sess, ...times, ver);
+    // Wait: days since their first unanswered message, "×N" follow-ups (v1.38.0)
+    const wait = ccEl("div", "bce-rw__cell bce-rw__time bce-rw__wait");
+    if (d.waiting_days != null) {
+      const n = Math.floor(d.waiting_days);
+      wait.append(n < 1 ? "<1d" : n + "d");
+      if (d.nudges > 0) wait.append(ccEl("span", "bce-rw__nudge", "×" + d.nudges));
+      wait.title = `asked ${n < 1 ? "today" : n === 1 ? "1 day ago" : n + " days ago"}` + (d.nudges > 0 ? `, followed up ${d.nudges === 1 ? "once" : d.nudges + " times"}` : "");
+    }
+    for (const [el, k] of [[where, "board"], [chips, "labels"], [byCell, "by"], [toCell, "to"], [prio, "prio"], [due, "due"], [wait, "wait"], [sess, "session"]]) el.dataset.col = k;
+    row.append(title, where, chips, byCell, toCell, prio, due, wait, sess, ...times, ver);
     return row;
   }
 
@@ -2631,7 +2657,7 @@
       q.addEventListener("input", () => { rwUi.q = q.value; rwSaveUi(); applyRunway(); });
       bar.append(q);
       const cols = ccEl("div", "bce-rwpanel__cols");
-      for (const keys of [["title"], ["board", "project"], [], ["by"], ["to"], ["prio"], ["due"], ["session"], ["active"], ["drafted"], ["created"], ["thread"], ["version"]]) {
+      for (const keys of [["title"], ["board", "project"], [], ["by"], ["to"], ["prio"], ["due"], ["wait"], ["session"], ["active"], ["drafted"], ["created"], ["thread"], ["version"]]) {
         const cell = ccEl("div", "bce-rwpanel__col", keys.length ? "" : "Labels");
         cell.dataset.col = keys[0] || "labels";
         for (const k of keys) {
