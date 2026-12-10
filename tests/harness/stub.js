@@ -32,6 +32,17 @@ if (location.pathname.includes("/messages/224")) drafts.splice(0, drafts.length,
   P("p3.md", { target: "https://app.basecamp.com/4149173/buckets/5/todos/503", body: "the dashboard is live", created: now - 7200, drafted: now - 7000,
     thread: { title: "Dashboard todo", board: "todos", created: now - 86400, last_active: now - 3600, waiting: true, new_lines: 1 },
     labels: { project: "فرقة البث", kind: "comment", people: [], age: "today", board: "todos", waiting: true, replied: false, edited: false, update: false } }));
+// panel-many.html (messages/225): real-data shape, 28 drafts and 15 people, so the people group overflows
+const PEOPLE = ["عبدالهادي", "عبدالقدوس", "أحمد العطوان", "عمار الطحان", "نعيم أشلحي", "هادي حفني", "جوانا التويم", "فهد الغامدي",
+  "محمد عصام", "معاذ الهمشري", "طلال السراني", "خالد جبران", "نوره الرشيد", "يسرى العنيزان", "ريان الدعفس"];
+const BOARDS = ["مخيم الكشافة", "todos", "ping", "الاستكشاف", "البث"];
+if (location.pathname.includes("/messages/225")) drafts.splice(0, drafts.length, ...Array.from({ length: 28 }, (_, i) => P(`m${i}.md`, {
+  target: `https://app.basecamp.com/4149173/buckets/5/card_tables/cards/${600 + i}`, body: `مسودة رقم ${i} عن ${PEOPLE[i % 15]}`,
+  created: now - 3600 * (i + 1), drafted: now - 3000 * (i + 1),
+  thread: { title: `بطاقة ${i}`, board: BOARDS[i % 5], created: now - 86400 * i, last_active: now - 1800 * i },
+  labels: { project: ["فرقة البث", "نعيم", "الاستكشاف"][i % 3], kind: i % 4 ? "comment" : "ping", people: [PEOPLE[i % 15]], age: ["<1h", "today", ">24h"][i % 3],
+    board: BOARDS[i % 5], waiting: i % 2 === 0, replied: i % 3 === 0, edited: i % 5 === 0, update: i % 7 === 0 },
+  tags: i % 6 ? [] : ["urgent"] })));
 const bodies = { "p2.md": ["تمام نكمل بكرة (v1)", "تمام نكمل بكرة"] };
 window.__events = []; // posthog.capture calls: the training-signal events under test
 const ph = new Proxy(function () {}, {

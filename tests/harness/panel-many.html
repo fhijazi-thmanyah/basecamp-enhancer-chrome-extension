@@ -1,0 +1,45 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Panel, many drafts</title>
+<link rel="stylesheet" href="/ext/styles.css">
+<script src="/stub.js"></script><script src="/ext/editor-bridge.js"></script><script src="/ext/content.js"></script></head>
+<body style="background:#fff;font-family:sans-serif">
+<main class="perma" style="width:700px;margin:0 auto"><h1>panel, many drafts</h1></main>
+<pre id="out"></pre>
+<script>
+// v1.33.0: with real-data volume (28 drafts, 15 people) every filter group stays on one line,
+// nothing slides under the search box, and "+N more" expands a group in place.
+// Fixtures: stub.js (messages/225).
+const out = (k, v) => { document.getElementById("out").textContent += k + "=" + JSON.stringify(v) + "\n"; };
+const q = (s) => document.querySelector(s);
+const qa = (s) => [...document.querySelectorAll(s)];
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const group = (label) => qa(".bce-rwpanel__group").find((g) => g.querySelector(".bce-rwpanel__dim").textContent === label);
+const shown = (g) => [...g.querySelectorAll(".bce-rw-chip:not(.bce-rw-chip--more)")].filter((c) => !c.hidden);
+window.addEventListener("load", async () => {
+  await wait(800);
+  q(".bce-rwfab").click(); await wait(200);
+  if (location.hash === "#shot") return;
+  out("rows", qa(".bce-rwpanel .bce-rw--row").length);
+  const bar = q(".bce-rwpanel__bar").getBoundingClientRect();
+  const groups = qa(".bce-rwpanel__group");
+  out("firstChipsVisible", groups.length === 7 && groups.every((g) => {
+    const c = shown(g)[0].getBoundingClientRect();
+    return c.width > 0 && c.top >= bar.bottom && document.elementFromPoint(c.left + 3, c.top + c.height / 2)?.closest(".bce-rw-chip") === shown(g)[0];
+  }));
+  const chipH = shown(group("people"))[0].getBoundingClientRect().height;
+  out("oneLinePerGroup", groups.every((g) => g.getBoundingClientRect().height < chipH * 1.6));
+  const people = group("people"), more = people.querySelector(".bce-rw-chip--more");
+  out("peopleHasMore", !more.hidden && /^\+\d+ more$/.test(more.textContent) && shown(people).length + Number(more.textContent.match(/\d+/)[0]) === 15);
+  more.click(); await wait(50);
+  const open = group("people");
+  out("moreExpands", open.classList.contains("bce-rwpanel__group--open") && shown(open).length === 15 && open.querySelector(".bce-rw-chip--more").textContent === "less");
+  open.querySelector(".bce-rw-chip--more").click(); await wait(50);
+  out("lessCollapses", !group("people").classList.contains("bce-rwpanel__group--open") && shown(group("people")).length < 15);
+  const last = shown(group("people")).pop(), f = last.dataset.f;
+  last.click(); await wait(50);
+  out("selectedFirst", shown(group("people"))[0].dataset.f === f && shown(group("people"))[0].classList.contains("bce-rw-chip--on"));
+  const bar2 = q(".bce-rwpanel__bar").getBoundingClientRect(), list = q(".bce-rwpanel__list").getBoundingClientRect();
+  const lastGroup = qa(".bce-rwpanel__group").pop().getBoundingClientRect();
+  out("noOverlap", lastGroup.bottom <= list.top + 1 && qa(".bce-rwpanel__group")[0].getBoundingClientRect().top >= bar2.bottom);
+  out("DONE", true);
+});
+</script></body></html>

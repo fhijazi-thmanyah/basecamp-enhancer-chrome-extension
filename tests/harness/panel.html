@@ -6,32 +6,54 @@
 <pre id="out"></pre>
 <script>
 // The "Suggested replies" panel (v1.30.0): pill/collapse, search, sort, filter chips,
-// labels, tags, versions, refresh. Fixtures: stub.js (messages/224).
+// labels, tags, versions, refresh; a table with sortable headers since v1.33.0.
+// Fixtures: stub.js (messages/224). Ends by reloading with ?reload to check the sort is kept.
 const out = (k, v) => { document.getElementById("out").textContent += k + "=" + JSON.stringify(v) + "\n"; };
 const q = (s) => document.querySelector(s);
 const qa = (s) => [...document.querySelectorAll(s)];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const rows = () => qa(".bce-rwpanel .bce-rw--row").map((r) => r.dataset.file);
 const chip = (f) => q(`.bce-rwpanel__chips .bce-rw-chip[data-f="${f}"]`);
+const hdr = (k) => q(`.bce-rwpanel__sorter[data-sort="${k}"]`);
+const arrows = () => qa(".bce-rwpanel__sorter").filter((b) => /[▲▼]/.test(b.textContent)).map((b) => b.dataset.sort + b.textContent.slice(-1));
+const cell = (f, col) => q(`.bce-rw--row[data-file="${f}"] .bce-rw__time[data-col="${col}"]`);
 const btn = (c, t) => [...c.querySelectorAll("button")].find((b) => b.textContent.startsWith(t));
 window.addEventListener("load", async () => {
   await wait(800);
+  if (location.search === "?reload") {
+    document.getElementById("out").textContent = sessionStorage.getItem("bceOut");
+    out("sortSurvivesReload", JSON.stringify(arrows()) === '["title▼"]' && rows().join(",") === "p3.md,p2.md,p1.md");
+    out("DONE", true);
+    return;
+  }
   out("pill", q(".bce-rwfab")?.textContent === "✨ 3 suggested" && !q(".bce-rwpanel"));
   if (location.hash === "#shot") { q(".bce-rwfab").click(); await wait(100); q('.bce-rw--row[data-file="p2.md"] .bce-rw-ver').click(); return; }
   q(".bce-rwfab").click(); await wait(200);
   out("expandedHidesPill", !!q(".bce-rwpanel") && q(".bce-rwfab").hidden);
   out("persistedOpen", window.__local.bceRwUi?.open === true);
-  out("defaultSortLastActive", q(".bce-rwpanel__sort").value === "active" && JSON.stringify(rows()) === '["p1.md","p3.md","p2.md"]');
+  out("defaultSortLastActive", JSON.stringify(arrows()) === '["active▼"]' && JSON.stringify(rows()) === '["p1.md","p3.md","p2.md"]');
+  out("noSortDropdown", !q(".bce-rwpanel__sort") && !q(".bce-rwpanel select"));
   out("titlesFromThread", q('.bce-rw--row[data-file="p1.md"] .bce-rw__tag').textContent === "مراقبة Pixop");
   out("activityLine", q('.bce-rw--row[data-file="p1.md"] .bce-rw__age').textContent.includes("(عمار)") && q('.bce-rw--row[data-file="p1.md"] .bce-rw__age').textContent.includes("2 new"));
   out("chipCounts", [chip("state:waiting")?.textContent, chip("kind:comment")?.textContent, chip("project:فرقة البث")?.textContent, chip("board:ping")?.textContent]);
 
-  const sort = q(".bce-rwpanel__sort");
   for (const [k, want] of [["created", "p1.md,p3.md,p2.md"], ["thread", "p3.md,p1.md,p2.md"], ["drafted", "p1.md,p3.md,p2.md"], ["version", "p2.md,p1.md,p3.md"], ["title", "p1.md,p2.md,p3.md"]]) {
-    sort.value = k; sort.dispatchEvent(new Event("change")); await wait(50);
+    hdr(k).click(); await wait(50);
     out("sort_" + k, rows().join(",") === want || rows().join(","));
   }
-  sort.value = "active"; sort.dispatchEvent(new Event("change"));
+  // title is sorted now: ▲ (A to Z, Arabic first); a second click flips it
+  out("headerClickSorts", JSON.stringify(arrows()) === '["title▲"]' && hdr("title").classList.contains("bce-rwpanel__sorter--on"));
+  hdr("title").click(); await wait(50);
+  out("headerClickFlips", JSON.stringify(arrows()) === '["title▼"]' && rows().join(",") === "p3.md,p2.md,p1.md" && window.__local.bceRwUi.dir === "desc");
+  hdr("project").click(); await wait(50);
+  out("oneArrowOnly", arrows().length === 1 && arrows()[0] === "project▲" && qa(".bce-rwpanel__sorter").length === 8);
+  hdr("active").click(); await wait(50);
+  out("backToActive", JSON.stringify(arrows()) === '["active▼"]' && rows().join(",") === "p1.md,p3.md,p2.md");
+
+  // date cells: short relative values, the full Riyadh time on hover, sorting stays on raw timestamps
+  out("timeCells", [cell("p1.md", "active").textContent, cell("p3.md", "active").textContent, cell("p2.md", "created").textContent, cell("p1.md", "thread").textContent].join(",") === "5m,1h,1d,1w"
+    && cell("p1.md", "active").title.endsWith("Riyadh"));
+  out("timeMissingIsEmpty", cell("p2.md", "thread").textContent === "" && cell("p2.md", "thread").title === "");
 
   // search: Arabic-safe (ّ shadda + alef forms ignored)
   const s = q(".bce-rwpanel__q");
@@ -118,6 +140,10 @@ window.addEventListener("load", async () => {
   document.dispatchEvent(new Event("turbo:visit")); await wait(50);
   out("turboVisitCollapses", !q(".bce-rwpanel") && !q(".bce-rwfab").hidden);
   out("sortPersisted", window.__local.bceRwUi.sort === "active");
-  out("DONE", true);
+  q(".bce-rwfab").click(); await wait(50);
+  hdr("title").click(); await wait(30); hdr("title").click(); await wait(50);
+  sessionStorage.setItem("bceLocal", JSON.stringify(window.__local));
+  sessionStorage.setItem("bceOut", document.getElementById("out").textContent);
+  location.replace(location.pathname + "?reload");
 });
 </script></body></html>

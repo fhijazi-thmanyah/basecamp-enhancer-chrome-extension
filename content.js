@@ -1510,8 +1510,10 @@
   let rwTimer = null;
   // The panel's own state, kept across pages in chrome.storage.local (v1.30.0):
   // open = expanded vs the "✨ N suggested" pill; sort/q/filters = the bar;
-  // tagsSeen = autocomplete for "+ tag". Any navigation collapses it.
-  let rwUi = { open: false, sort: "active", q: "", filters: [], tagsSeen: [] };
+  // tagsSeen = autocomplete for "+ tag"; dir = "asc"/"desc", "" = the column's
+  // default (v1.33.0). Any navigation collapses it.
+  let rwUi = { open: false, sort: "active", dir: "", q: "", filters: [], tagsSeen: [] };
+  const rwOpenDims = new Set(); // filter groups expanded with "+N more" (this page only)
   let rwPanelMsg = "";
   chrome.storage.local.get({ bceRwUi: null }, (v) => {
     if (v && v.bceRwUi) rwUi = { ...rwUi, ...v.bceRwUi };
@@ -1978,8 +1980,28 @@
   // Labels come from HQ (/api/runway `labels`); a facet is "dim:value", so one
   // chip vocabulary serves the filter bar and every row. Filters OR within a
   // dimension and AND across dimensions.
-  const RW_SORTS = { active: "last active", drafted: "last drafted", created: "created", thread: "thread created",
-    version: "version", board: "board", title: "title", project: "project" };
+  // Table columns (v1.33.0): every header sorts; board and project share a column.
+  // Text columns start A to Z, the others newest/highest first; a second click flips.
+  const RW_SORTS = { title: ["Title", "title"], board: ["Board", "board"], project: ["Project", "project"], active: ["Active", "last active"],
+    drafted: ["Drafted", "last drafted"], created: ["Created", "draft created"], thread: ["Thread", "thread created"], version: ["Ver", "version"] };
+  const RW_ASC = new Set(["title", "board", "project"]);
+  const RW_TIMES = { active: (d) => d.thread?.last_active || d.activity, drafted: (d) => d.drafted, created: (d) => d.created, thread: (d) => d.thread?.created };
+  const rwSortKey = () => (RW_SORTS[rwUi.sort] ? rwUi.sort : "active");
+  const rwSortDir = () => rwUi.dir || (RW_ASC.has(rwSortKey()) ? "asc" : "desc");
+  function rwSortBy(k) {
+    rwUi.dir = rwSortKey() === k ? (rwSortDir() === "asc" ? "desc" : "asc") : "";
+    rwUi.sort = k;
+    rwSaveUi();
+    applyRunway();
+  }
+  // table cell age: now, 5m, 3h, 3d, 2w, 4mo, 1y; "" when there is no value
+  function rwAge(t) {
+    if (!t) return "";
+    const s = Math.max(0, Date.now() / 1000 - t);
+    for (const [u, n] of [["y", 31557600], ["mo", 2629800], ["w", 604800], ["d", 86400], ["h", 3600], ["m", 60]]) if (s >= n) return Math.floor(s / n) + u;
+    return "now";
+  }
+  const rwStamp = (t) => (t ? new Date(t * 1000).toLocaleString("en-GB", { timeZone: "Asia/Riyadh", dateStyle: "medium", timeStyle: "short" }) + " Riyadh" : "");
   const RW_STATES = { waiting: "waiting on you", replied: "you replied since", edited: "edited by you", update: "Claude update waiting" };
   const RW_DIMS = [["state", "state"], ["kind", "kind"], ["project", "project"], ["board", "board"], ["age", "age"], ["person", "people"], ["tag", "tags"]];
   const rwName = (d) => d.thread?.title || rwTitle(d);
@@ -2014,20 +2036,21 @@
     const num = (f) => (a, b) => (f(b) || 0) - (f(a) || 0);
     const txt = (f) => (a, b) => String(f(a) || "~").localeCompare(String(f(b) || "~"), "ar") || (b.created || 0) - (a.created || 0);
     const by = {
-      active: num((d) => d.thread?.last_active || d.activity),
-      drafted: num((d) => d.drafted),
-      created: num((d) => d.created),
-      thread: num((d) => d.thread?.created),
+      active: num(RW_TIMES.active),
+      drafted: num(RW_TIMES.drafted),
+      created: num(RW_TIMES.created),
+      thread: num(RW_TIMES.thread),
       version: num((d) => d.version),
       board: txt((d) => d.labels?.board),
       title: txt(rwName),
       project: txt((d) => d.labels?.project),
     };
+    const key = rwSortKey(), sign = rwSortDir() === (RW_ASC.has(key) ? "asc" : "desc") ? 1 : -1;
     return rwDrafts.filter((d) => {
       const fs = rwFacets(d);
       if (!Object.values(sel).every((any) => any.some((f) => fs.includes(f)))) return false;
       return !q || rwNorm([rwName(d), d.body, d.labels?.project, d.labels?.board, ...(d.tags || [])].join(" ")).includes(q);
-    }).sort(by[rwUi.sort] || by.active);
+    }).sort((a, b) => sign * by[key](a, b));
   }
   function rwToggle(f) {
     const i = rwUi.filters.indexOf(f);
@@ -2046,20 +2069,34 @@
     return b;
   }
   // The filter bar's chips, with counts over all drafts; a selected chip never vanishes.
+  // One line per group, selected chips first; what does not fit hides behind "+N more".
   function rwFilterChips(host) {
     const counts = new Map();
     for (const d of rwDrafts) for (const f of rwFacets(d)) counts.set(f, (counts.get(f) || 0) + 1);
     for (const f of rwUi.filters) if (!counts.has(f)) counts.set(f, 0);
-    const sig = JSON.stringify([...counts].sort()) + "|" + rwUi.filters.join("|");
+    const sig = JSON.stringify([...counts].sort()) + "|" + rwUi.filters.join("|") + "|" + [...rwOpenDims].join("|");
     if (host.dataset.sig === sig) return;
     host.dataset.sig = sig;
     host.textContent = "";
+    const on = (f) => rwUi.filters.includes(f);
     for (const [dim, label] of RW_DIMS) {
-      const fs = [...counts.keys()].filter((f) => rwDim(f) === dim).sort((a, b) => counts.get(b) - counts.get(a));
+      const fs = [...counts.keys()].filter((f) => rwDim(f) === dim).sort((a, b) => on(b) - on(a) || counts.get(b) - counts.get(a));
       if (!fs.length) continue;
       const g = ccEl("div", "bce-rwpanel__group");
-      g.append(ccEl("span", "bce-rwpanel__dim", label), ...fs.map((f) => rwChip(f, counts.get(f))));
+      const chips = fs.map((f) => rwChip(f, counts.get(f)));
+      const more = ccEl("button", "bce-rw-chip bce-rw-chip--more", "less");
+      more.type = "button";
+      more.addEventListener("click", (e) => { e.stopPropagation(); rwOpenDims.has(dim) ? rwOpenDims.delete(dim) : rwOpenDims.add(dim); applyRunway(); });
+      g.append(ccEl("span", "bce-rwpanel__dim", label), ...chips, more);
       host.append(g);
+      if (rwOpenDims.has(dim)) { g.classList.add("bce-rwpanel__group--open"); continue; }
+      more.hidden = true;
+      const spare = chips.filter((b) => !on(b.dataset.f));
+      for (let n = 1; g.clientWidth && g.scrollWidth > g.clientWidth && spare.length; n++) {
+        spare.pop().hidden = true;
+        more.hidden = false;
+        more.textContent = `+${n} more`;
+      }
     }
   }
   function rwClearFilters() {
@@ -2106,7 +2143,8 @@
 
   // Panel row: a link to the thread whose composer holds the draft (clicking it
   // collapses the panel), then its label chips (click = filter) and tags.
-  const rwRowSig = (d) => JSON.stringify([rwName(d), d.body, d.labels, d.tags, rwUi.filters, d.version, !!d.suggested, d.revising, d.thread]);
+  const rwRowSig = (d) => JSON.stringify([rwName(d), d.body, d.labels, d.tags, rwUi.filters, d.version, !!d.suggested, d.revising, d.thread,
+    Object.values(RW_TIMES).map((f) => rwAge(f(d)))]);
   function rwRow(d) {
     const row = ccEl("div", "bce-rw bce-rw--row");
     row.dataset.file = d.file;
@@ -2118,13 +2156,10 @@
     const head = ccEl("div", "bce-rw__head");
     const t = d.thread || {};
     head.append(ccEl("span", "bce-rw__tag", (d.kind === "chat" ? "chat · " : "") + rwName(d)), ccEl("span", "bce-rw__age",
-      (t.last_active ? `active ${rwAgo(t.last_active)} ago` + (t.last_by ? ` (${t.last_by})` : "") : `drafted ${d.age} ago`)
-      + (t.new_lines ? ` · ${t.new_lines} new` : "")));
+      [t.last_by ? `(${t.last_by})` : "", t.new_lines ? `${t.new_lines} new` : ""].filter(Boolean).join(" · ")));
     a.append(head, ccEl("div", "bce-rw__preview", d.body.slice(0, 160)));
-    const tools = ccEl("div", "bce-rw__chips");
-    tools.append(rwVerButton(d, row, null), rwRefreshButton(d), rwStatus(d));
     const chips = ccEl("div", "bce-rw__chips");
-    chips.append(...rwFacets(d).filter((f) => rwDim(f) !== "tag").map((f) => rwChip(f)));
+    chips.append(rwRefreshButton(d), rwStatus(d), ...rwFacets(d).filter((f) => rwDim(f) !== "tag").map((f) => rwChip(f)));
     for (const t of d.tags || []) {
       const x = ccEl("button", "bce-rw-chip bce-rw-chip__x", "×");
       x.type = "button";
@@ -2138,7 +2173,20 @@
     add.type = "button";
     add.addEventListener("click", (e) => { e.stopPropagation(); rwTagInput(d, add); });
     chips.append(add);
-    row.append(a, tools, chips);
+    const title = ccEl("div", "bce-rw__cell");
+    title.append(a, chips);
+    const where = ccEl("div", "bce-rw__cell bce-rw__where");
+    where.dir = "auto";
+    where.append(ccEl("div", "", d.labels?.board || ""), ccEl("div", "bce-rw__project", d.labels?.project || ""));
+    const times = Object.entries(RW_TIMES).map(([k, f]) => {
+      const c = ccEl("div", "bce-rw__cell bce-rw__time", rwAge(f(d)));
+      c.dataset.col = k;
+      c.title = rwStamp(f(d));
+      return c;
+    });
+    const ver = ccEl("div", "bce-rw__cell");
+    ver.append(rwVerButton(d, row, null));
+    row.append(title, where, ...times, ver);
     return row;
   }
 
@@ -2440,18 +2488,34 @@
       q.value = rwUi.q;
       q.addEventListener("keydown", (e) => e.stopPropagation());
       q.addEventListener("input", () => { rwUi.q = q.value; rwSaveUi(); applyRunway(); });
-      const sort = ccEl("select", "bce-rwpanel__sort");
-      for (const [k, t] of Object.entries(RW_SORTS)) { const o = ccEl("option", "", t); o.value = k; sort.append(o); }
-      sort.value = rwUi.sort in RW_SORTS ? rwUi.sort : "newest";
-      sort.addEventListener("change", () => { rwUi.sort = sort.value; rwSaveUi(); applyRunway(); });
-      bar.append(q, sort);
+      bar.append(q);
+      const cols = ccEl("div", "bce-rwpanel__cols");
+      for (const keys of [["title"], ["board", "project"], ["active"], ["drafted"], ["created"], ["thread"], ["version"]]) {
+        const cell = ccEl("div", "bce-rwpanel__col");
+        for (const k of keys) {
+          const b = ccEl("button", "bce-rwpanel__sorter");
+          b.type = "button";
+          b.dataset.sort = k;
+          b.title = "sort by " + RW_SORTS[k][1];
+          b.addEventListener("click", () => rwSortBy(k));
+          cell.append(b);
+        }
+        cols.append(cell);
+      }
+      const list = ccEl("div", "bce-rwpanel__list");
+      list.append(cols);
       const dl = ccEl("datalist");
       dl.id = "bce-rw-tags";
       panel.append(top, bar, ccEl("div", "bce-rwpanel__chips"), ccEl("div", "bce-rwpanel__count"),
-        ccEl("div", "bce-rwpanel__err"), ccEl("div", "bce-rwpanel__list"), dl);
+        ccEl("div", "bce-rwpanel__err"), list, dl);
       document.body.append(panel);
     }
     panel.querySelector(".bce-rwpanel__err").textContent = rwError || rwPanelMsg;
+    for (const b of panel.querySelectorAll(".bce-rwpanel__sorter")) {
+      const on = b.dataset.sort === rwSortKey();
+      b.textContent = RW_SORTS[b.dataset.sort][0] + (on ? (rwSortDir() === "asc" ? " ▲" : " ▼") : "");
+      b.classList.toggle("bce-rwpanel__sorter--on", on);
+    }
     const all = panel.querySelector(".bce-rwpanel__all");
     const live = rwBatch && !rwBatch.armed ? rwBatch.files.filter((f) => rwDrafts.some((d) => d.file === f && rwBusy(d))).length : 0;
     if (rwBatch?.armed && Date.now() - rwBatch.armed > 5000) rwBatch = null;
