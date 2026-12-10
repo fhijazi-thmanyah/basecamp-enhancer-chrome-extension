@@ -670,7 +670,9 @@ html[data-bce-font] body :not(code, pre, kbd, samp, code *, pre *) {
 .bce-rwpanel__sorter:not(.bce-rwpanel__sorter--on):hover .bce-rwpanel__arrow::after { content: "▲"; opacity: 0.35; }
 .bce-rw__labels { margin-top: 0; gap: 3px; }
 .bce-rw__labels .bce-rw-chip { padding: 1px 5px; font-size: 10.5px; }
-.bce-rw__sess { text-align: center; padding-top: 3px; }
+.bce-rw__sess { text-align: center; padding-top: 3px; display: block; }
+a.bce-rw__sess { cursor: pointer; border-radius: 6px; }
+a.bce-rw__sess:hover { background: rgba(0, 0, 0, 0.07); }
 .bce-rw-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #9aa0a6; }
 .bce-rw-dot[data-state="run"] { background: #2da562; box-shadow: 0 0 0 2px rgba(45, 165, 98, 0.25); }
 .bce-rw-dot[data-state="wait"] { background: #e0a100; }

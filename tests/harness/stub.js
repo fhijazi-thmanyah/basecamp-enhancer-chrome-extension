@@ -46,7 +46,9 @@ if (location.pathname.includes("/messages/225")) drafts.splice(0, drafts.length,
 // author sessions as HQ sends them: one per state, then none
 if (location.pathname.includes("/messages/225")) drafts.forEach((d, i) => Object.assign(d, i % 7 === 6 ? {} : {
   session: ["hq-draft-0", "metrics", "hq-desk-1", "hq-old-1", "streaming", "hq-x-1"][i % 7],
-  session_state: ["working", "waiting", "idle", "done", "gone", "unknown"][i % 7] }));
+  session_state: ["working", "waiting", "idle", "done", "gone", "unknown"][i % 7],
+  ...[["https://claude.ai/code/session_aaa", "remote"], ["https://claude.ai/code/session_bbb", "remote"], ["/#session=IDLE%2F1", "hq"],
+    ["/#session=OLD1", "hq"], [], [null, null]][i % 7].reduce((o, v, k) => ({ ...o, [k ? "session_url_kind" : "session_url"]: v }), {}) }));
 // avatars as HQ sends them: one loads, one is a dead URL (initials), أحمد العطوان has none (initials)
 if (location.pathname.includes("/messages/225")) for (const d of drafts) d.labels.avatars = {
   "عبدالهادي": "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#2a7"/></svg>'),

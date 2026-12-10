@@ -55,10 +55,21 @@ window.addEventListener("load", async () => {
   // Session column: a dot per author-session state, words + HQ link on hover, empty when there is no session
   q(".bce-rwpanel__clear").click(); await wait(50);
   const dot = (f) => q(`.bce-rw--row[data-file="${f}"] .bce-rw__sess .bce-rw-dot`);
+  const sc = (f) => q(`.bce-rw--row[data-file="${f}"] .bce-rw__sess`);
   out("sessionDots", ["m0.md", "m1.md", "m2.md", "m3.md", "m4.md", "m5.md"].map((f) => dot(f)?.dataset.state).join(",") === "run,wait,idle,dead,dead,idle"
-    && dot("m0.md").title === "hq-draft-0: running (open in HQ)" && dot("m0.md").getAttribute("href").endsWith("/#w-hq-draft-0")
-    && dot("m1.md").tagName === "SPAN" && dot("m1.md").title === "metrics: waiting for input"
+    && sc("m1.md").title === "metrics: waiting for input (open Remote Control)"
     && getComputedStyle(dot("m0.md")).backgroundColor !== getComputedStyle(dot("m3.md")).backgroundColor);
+  // a click on the cell opens: Remote Control, else HQ's view of the session (on the HQ base), else nothing
+  const opened = [];
+  for (const f of ["m0.md", "m2.md", "m3.md", "m4.md"]) {
+    const el = sc(f);
+    el.addEventListener("click", (e) => { opened.push(el.tagName === "A" ? el.href + "|" + el.target : "none"); e.preventDefault(); }, { once: true });
+    el.click();
+  }
+  out("sessionClickOpens", JSON.stringify(opened) === JSON.stringify(["https://claude.ai/code/session_aaa|_blank",
+    "http://127.0.0.1:8377/#session=IDLE%2F1|_blank", "http://127.0.0.1:8377/#session=OLD1|_blank", "none"])
+    && sc("m3.md").title === "hq-old-1: finished (claude exited) (open in HQ)" && sc("m4.md").title === "streaming: gone (no tmux session) (session ended)"
+    && sc("m5.md").tagName === "DIV");
   out("sessionMissingIsEmpty", q('.bce-rw--row[data-file="m6.md"] .bce-rw__sess').children.length === 0);
   q('.bce-rwpanel__sorter[data-sort="session"]').click(); await wait(50);
   const ranks = qa(".bce-rwpanel .bce-rw--row").map((r) => ({ run: 0, wait: 1, idle: 2, dead: 3 })[r.querySelector(".bce-rw-dot")?.dataset.state] ?? 4);

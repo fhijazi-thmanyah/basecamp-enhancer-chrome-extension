@@ -2223,7 +2223,7 @@
 
   // Panel row: a link to the thread whose composer holds the draft (clicking it
   // collapses the panel), then its label chips (click = filter) and tags.
-  const rwRowSig = (d) => JSON.stringify([rwName(d), d.body, d.labels, d.tags, rwUi.filters, d.version, !!d.suggested, d.revising, d.thread, d.session, d.session_state,
+  const rwRowSig = (d) => JSON.stringify([rwName(d), d.body, d.labels, d.tags, rwUi.filters, d.version, !!d.suggested, d.revising, d.thread, d.session, d.session_state, d.session_url,
     Object.values(RW_TIMES).map((f) => rwAge(f(d)))]);
   function rwRow(d) {
     const row = ccEl("div", "bce-rw bce-rw--row");
@@ -2258,13 +2258,17 @@
     chips.append(add);
     const title = ccEl("div", "bce-rw__cell");
     title.append(a, tools);
-    const sess = ccEl("div", "bce-rw__cell bce-rw__sess");
+    // the whole cell opens the session (v1.36.0): its Remote Control page when HQ has
+    // one, else HQ's own view of it (a relative path, on our HQ base); none = no link
+    const link = d.session && d.session_url ? (d.session_url_kind === "remote" ? d.session_url : hqUrl(d.session_url)) : "";
+    const sess = ccEl(link ? "a" : "div", "bce-rw__cell bce-rw__sess");
     if (d.session) {
       const [cls, words] = RW_SESS[d.session_state] || RW_SESS.unknown;
-      const dot = ccEl(d.session.startsWith("hq-") ? "a" : "span", "bce-rw-dot");
+      const dot = ccEl("span", "bce-rw-dot");
       dot.dataset.state = cls;
-      dot.title = `${d.session}: ${words}` + (d.session.startsWith("hq-") ? " (open in HQ)" : "");
-      if (dot.tagName === "A") { dot.href = hqUrl("/#w-" + d.session); dot.target = "_blank"; }
+      sess.title = `${d.session}: ${words}` + (!link ? (cls === "dead" ? " (session ended)" : "")
+        : d.session_url_kind === "remote" ? " (open Remote Control)" : " (open in HQ)");
+      if (link) { sess.href = link; sess.target = "_blank"; sess.rel = "noopener"; }
       sess.append(dot);
     }
     const where = ccEl("div", "bce-rw__cell bce-rw__where");
