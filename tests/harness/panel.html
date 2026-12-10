@@ -53,6 +53,11 @@ window.addEventListener("load", async () => {
   // date cells: short relative values, the full Riyadh time on hover, sorting stays on raw timestamps
   out("timeCells", [cell("p1.md", "active").textContent, cell("p3.md", "active").textContent, cell("p2.md", "created").textContent, cell("p1.md", "thread").textContent].join(",") === "5m,1h,1d,1w"
     && cell("p1.md", "active").title.endsWith("Riyadh"));
+  // narrow date/version columns with short headers (full name on hover); the title column gets the room
+  const colW = (k) => q(`.bce-rwpanel__sorter[data-sort="${k}"]`).parentElement.getBoundingClientRect().width;
+  out("narrowColumns", ["active", "drafted", "created", "thread", "version"].every((k) => colW(k) <= 44) && colW("title") >= 380);
+  out("shortHeaders", ["active", "drafted", "created", "thread", "version"].map((k) => hdr(k).textContent.replace(/ [▲▼]$/, "") + "|" + hdr(k).title).join(",")
+    === "Act|Last active,Dft|Last drafted,New|Draft created,Thr|Thread created,v|Version" && hdr("active").textContent === "Act ▼");
   out("timeMissingIsEmpty", cell("p2.md", "thread").textContent === "" && cell("p2.md", "thread").title === "");
 
   // search: Arabic-safe (ّ shadda + alef forms ignored)
@@ -90,7 +95,7 @@ window.addEventListener("load", async () => {
 
   // versions: "v2 · v3 suggested", menu with author + time, preview, restore
   const r2 = () => q('.bce-rw--row[data-file="p2.md"]');
-  out("versionChip", r2().querySelector(".bce-rw-ver").textContent);
+  out("versionChip", r2().querySelector(".bce-rw-ver").textContent === "v2+" && r2().querySelector(".bce-rw-ver").title.includes("v3 suggested"));
   r2().querySelector(".bce-rw-ver").click(); await wait(50);
   const items = [...r2().querySelectorAll(".bce-rw-vmenu__it")].map((b) => b.textContent);
   out("versionMenu", items.length === 2 && items[0].startsWith("v2 · you") && items[0].endsWith("current") && items[1].startsWith("v1 · Claude (drafted)"));

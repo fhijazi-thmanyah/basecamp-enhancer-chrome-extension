@@ -622,23 +622,29 @@ html[data-bce-font] body :not(code, pre, kbd, samp, code *, pre *) {
 .bce-rwpanel__group--open { flex-wrap: wrap; }
 .bce-rwpanel__group > * { flex-shrink: 0; }
 .bce-rw-chip[hidden] { display: none; }
-.bce-rw-chip--more { background: transparent; color: #555; border-color: #ccc; }
+.bce-rw-more { all: unset; cursor: pointer; font: 500 11px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #7c5cd6; white-space: nowrap; padding: 0 2px; }
+.bce-rw-more:hover { text-decoration: underline; }
+.bce-rw-more[hidden] { display: none; }
+.bce-rw-av { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-inline-end: 4px; margin-block: -3px;
+  border-radius: 50%; overflow: hidden; vertical-align: -4px; background: #d9cff5; color: #4b34a8; font-size: 8px; font-weight: 700; line-height: 1; }
+.bce-rw-av > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .bce-rwpanel__dim { font-size: 11px; color: #777; min-width: 52px; }
 /* v1.33.0: the list is a table; a header click sorts by that column */
-.bce-rwpanel__cols, .bce-rwpanel .bce-rw--row { display: grid; grid-template-columns: minmax(0, 1fr) 92px repeat(4, 40px) 56px; column-gap: 6px; align-items: start; }
-.bce-rwpanel__cols { position: sticky; top: 0; z-index: 1; background: #fff; padding: 6px 10px 4px; border-bottom: 1px solid rgba(0, 0, 0, 0.12); }
+.bce-rwpanel__cols, .bce-rwpanel .bce-rw--row { display: grid; grid-template-columns: minmax(0, 1fr) 80px repeat(4, 32px) 26px; column-gap: 4px; align-items: start; }
+.bce-rwpanel__list { padding-inline: 8px; scrollbar-width: thin; }
+.bce-rwpanel__cols { position: sticky; top: 0; z-index: 1; background: #fff; padding: 6px 6px 4px; border-bottom: 1px solid rgba(0, 0, 0, 0.12); }
 .bce-rwpanel__col { display: flex; flex-wrap: wrap; gap: 0 6px; }
 .bce-rwpanel__col:nth-child(n+3) { justify-content: flex-end; }
 .bce-rwpanel__sorter { all: unset; cursor: pointer; font: 600 11px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #777; white-space: nowrap; }
 .bce-rwpanel__sorter:hover, .bce-rwpanel__sorter--on { color: #1c1c1c; }
 .bce-rwpanel__sorter:not(.bce-rwpanel__sorter--on):hover::after { content: " ▲"; opacity: 0.35; }
-.bce-rwpanel .bce-rw--row { margin: 0; padding: 8px 10px; border: 0; border-bottom: 1px solid rgba(0, 0, 0, 0.08); border-radius: 0; background: transparent; }
+.bce-rwpanel .bce-rw--row { margin: 0; padding: 8px 6px; border: 0; border-bottom: 1px solid rgba(0, 0, 0, 0.08); border-radius: 0; background: transparent; }
 .bce-rwpanel .bce-rw--row:hover { background: #faf8ff; }
 .bce-rwpanel .bce-rw--row > .bce-rw-vmenu { grid-column: 1 / -1; }
 .bce-rw__cell { min-width: 0; }
 .bce-rw__where { font-size: 12px; overflow: hidden; text-overflow: ellipsis; overflow-wrap: anywhere; }
 .bce-rw__project { font-size: 11px; color: #777; }
-.bce-rw__time { font-size: 11px; color: #777; text-align: end; font-variant-numeric: tabular-nums; padding-top: 2px; }
+.bce-rw__time { font-size: 11px; color: #777; text-align: end; font-variant-numeric: tabular-nums; padding-top: 2px; white-space: nowrap; }
 .bce-rwpanel .bce-rw--row > .bce-rw__cell:last-child { text-align: end; padding-top: 2px; }
 .bce-dark .bce-rwpanel__cols { background: #262b2d; border-color: rgba(255, 255, 255, 0.16); }
 .bce-dark .bce-rwpanel__sorter { color: #9a9aa8; }
@@ -646,7 +652,8 @@ html[data-bce-font] body :not(code, pre, kbd, samp, code *, pre *) {
 .bce-dark .bce-rwpanel .bce-rw--row { background: transparent; border-color: rgba(255, 255, 255, 0.1); }
 .bce-dark .bce-rwpanel .bce-rw--row:hover { background: #2a2540; }
 .bce-dark .bce-rw__project, .bce-dark .bce-rw__time { color: #b8b8c8; }
-.bce-dark .bce-rw-chip--more { color: #aaa; border-color: #555; }
+.bce-dark .bce-rw-more { color: #b9a6ff; }
+.bce-dark .bce-rw-av { background: #3d3466; color: #d6cbff; }
 .bce-rwpanel__count { font-size: 12px; color: #555; padding: 4px 12px 0; }
 .bce-rwpanel__count:empty { display: none; }
 .bce-rwpanel__clear { color: #1f6feb; }

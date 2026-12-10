@@ -1982,8 +1982,8 @@
   // dimension and AND across dimensions.
   // Table columns (v1.33.0): every header sorts; board and project share a column.
   // Text columns start A to Z, the others newest/highest first; a second click flips.
-  const RW_SORTS = { title: ["Title", "title"], board: ["Board", "board"], project: ["Project", "project"], active: ["Active", "last active"],
-    drafted: ["Drafted", "last drafted"], created: ["Created", "draft created"], thread: ["Thread", "thread created"], version: ["Ver", "version"] };
+  const RW_SORTS = { title: ["Title", "Title"], board: ["Board", "Board"], project: ["Project", "Project"], active: ["Act", "Last active"],
+    drafted: ["Dft", "Last drafted"], created: ["New", "Draft created"], thread: ["Thr", "Thread created"], version: ["v", "Version"] };
   const RW_ASC = new Set(["title", "board", "project"]);
   const RW_TIMES = { active: (d) => d.thread?.last_active || d.activity, drafted: (d) => d.drafted, created: (d) => d.created, thread: (d) => d.thread?.created };
   const rwSortKey = () => (RW_SORTS[rwUi.sort] ? rwUi.sort : "active");
@@ -2058,8 +2058,24 @@
     rwSaveUi();
     applyRunway();
   }
+  // a person's Basecamp avatar (HQ sends labels.avatars); initials under it, so a
+  // missing or failed image never shows a broken icon (v1.34.0)
+  function rwAvatar(name) {
+    const av = ccEl("span", "bce-rw-av", name.split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("\u200c")); // ZWNJ: Arabic initials stay apart
+    const url = rwDrafts.find((d) => d.labels?.avatars?.[name])?.labels.avatars[name];
+    if (url) {
+      const img = ccEl("img");
+      img.alt = "";
+      img.addEventListener("error", () => img.remove());
+      img.src = url;
+      av.append(img);
+    }
+    return av;
+  }
   function rwChip(f, n) {
-    const b = ccEl("button", "bce-rw-chip", rwChipText(f) + (n == null ? "" : " " + n));
+    const person = rwDim(f) === "person";
+    const b = ccEl("button", "bce-rw-chip", (person ? rwVal(f) : rwChipText(f)) + (n == null ? "" : " " + n));
+    if (person) b.prepend(rwAvatar(rwVal(f)));
     b.type = "button";
     b.dataset.f = f;
     b.dir = "auto";
@@ -2084,7 +2100,7 @@
       if (!fs.length) continue;
       const g = ccEl("div", "bce-rwpanel__group");
       const chips = fs.map((f) => rwChip(f, counts.get(f)));
-      const more = ccEl("button", "bce-rw-chip bce-rw-chip--more", "less");
+      const more = ccEl("button", "bce-rw-more", "less ▴");
       more.type = "button";
       more.addEventListener("click", (e) => { e.stopPropagation(); rwOpenDims.has(dim) ? rwOpenDims.delete(dim) : rwOpenDims.add(dim); applyRunway(); });
       g.append(ccEl("span", "bce-rwpanel__dim", label), ...chips, more);
@@ -2095,7 +2111,7 @@
       for (let n = 1; g.clientWidth && g.scrollWidth > g.clientWidth && spare.length; n++) {
         spare.pop().hidden = true;
         more.hidden = false;
-        more.textContent = `+${n} more`;
+        more.textContent = `+${n} more ▾`;
       }
     }
   }
@@ -2185,16 +2201,17 @@
       return c;
     });
     const ver = ccEl("div", "bce-rw__cell");
-    ver.append(rwVerButton(d, row, null));
+    ver.append(rwVerButton(d, row, null, true));
     row.append(title, where, ...times, ver);
     return row;
   }
 
   // "v3" opens the version list (author + time); a pick previews it and can restore it.
-  function rwVerButton(d, host, ed) {
-    const b = ccEl("button", "bce-rw-ver", rwVerText(d));
+  // short = the table's narrow v column: "v2", "v2+" while a v3 suggestion waits
+  function rwVerButton(d, host, ed, short) {
+    const b = ccEl("button", "bce-rw-ver", short ? `v${d.version || 1}` + (d.suggested ? "+" : "") : rwVerText(d));
     b.type = "button";
-    b.title = "versions of this draft";
+    b.title = "versions of this draft" + (short && d.suggested ? ` (v${(d.version || 1) + 1} suggested)` : "");
     b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); rwVerMenu(rwDrafts.find((x) => x.file === d.file) || d, host, ed && ed()); });
     return b;
   }
@@ -2496,7 +2513,7 @@
           const b = ccEl("button", "bce-rwpanel__sorter");
           b.type = "button";
           b.dataset.sort = k;
-          b.title = "sort by " + RW_SORTS[k][1];
+          b.title = RW_SORTS[k][1];
           b.addEventListener("click", () => rwSortBy(k));
           cell.append(b);
         }

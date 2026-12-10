@@ -13,7 +13,7 @@ const q = (s) => document.querySelector(s);
 const qa = (s) => [...document.querySelectorAll(s)];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const group = (label) => qa(".bce-rwpanel__group").find((g) => g.querySelector(".bce-rwpanel__dim").textContent === label);
-const shown = (g) => [...g.querySelectorAll(".bce-rw-chip:not(.bce-rw-chip--more)")].filter((c) => !c.hidden);
+const shown = (g) => [...g.querySelectorAll(".bce-rw-chip")].filter((c) => !c.hidden);
 window.addEventListener("load", async () => {
   await wait(800);
   q(".bce-rwfab").click(); await wait(200);
@@ -27,12 +27,23 @@ window.addEventListener("load", async () => {
   }));
   const chipH = shown(group("people"))[0].getBoundingClientRect().height;
   out("oneLinePerGroup", groups.every((g) => g.getBoundingClientRect().height < chipH * 1.6));
-  const people = group("people"), more = people.querySelector(".bce-rw-chip--more");
-  out("peopleHasMore", !more.hidden && /^\+\d+ more$/.test(more.textContent) && shown(people).length + Number(more.textContent.match(/\d+/)[0]) === 15);
+  const people = group("people"), more = people.querySelector(".bce-rw-more");
+  out("peopleHasMore", !more.hidden && /^\+\d+ more ▾$/.test(more.textContent) && shown(people).length + Number(more.textContent.match(/\d+/)[0]) === 15);
+  // the expander is a control, not a chip: no chip class, no pill background or border
+  const ms = getComputedStyle(more), cs = getComputedStyle(shown(people)[0]);
+  out("expanderNotChip", !more.classList.contains("bce-rw-chip") && ms.backgroundColor === "rgba(0, 0, 0, 0)" && ms.borderTopStyle === "none"
+    && cs.borderTopStyle !== "none" && ms.backgroundColor !== cs.backgroundColor);
+  // avatars: a loaded image where HQ sent a URL, initials (and no img) where it did not or it failed
+  await wait(300);
+  const av = (n) => qa(".bce-rwpanel__chips .bce-rw-chip").find((c) => c.dataset.f === "person:" + n)?.querySelector(".bce-rw-av");
+  out("avatarLoaded", av("عبدالهادي")?.querySelector("img")?.naturalWidth > 0 && av("عبدالهادي").getBoundingClientRect().width === 16);
+  out("avatarFailedShowsInitials", !av("عبدالقدوس").querySelector("img") && av("عبدالقدوس").textContent === "ع");
+  out("avatarMissingShowsInitials", !av("أحمد العطوان").querySelector("img") && av("أحمد العطوان").textContent === "أ\u200cا");
+  out("rowChipsHaveAvatars", !!q('.bce-rwpanel .bce-rw--row .bce-rw-chip[data-f^="person:"] .bce-rw-av'));
   more.click(); await wait(50);
   const open = group("people");
-  out("moreExpands", open.classList.contains("bce-rwpanel__group--open") && shown(open).length === 15 && open.querySelector(".bce-rw-chip--more").textContent === "less");
-  open.querySelector(".bce-rw-chip--more").click(); await wait(50);
+  out("moreExpands", open.classList.contains("bce-rwpanel__group--open") && shown(open).length === 15 && open.querySelector(".bce-rw-more").textContent === "less ▴");
+  open.querySelector(".bce-rw-more").click(); await wait(50);
   out("lessCollapses", !group("people").classList.contains("bce-rwpanel__group--open") && shown(group("people")).length < 15);
   const last = shown(group("people")).pop(), f = last.dataset.f;
   last.click(); await wait(50);
