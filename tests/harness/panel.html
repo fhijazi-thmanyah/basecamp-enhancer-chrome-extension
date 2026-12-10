@@ -6,7 +6,8 @@
 <pre id="out"></pre>
 <script>
 // The "Suggested replies" panel (v1.30.0): pill/collapse, search, sort, filter chips,
-// labels, tags, versions, refresh. Fixtures: stub.js (messages/224).
+// labels, tags, versions, refresh, maximize (v1.31.0). Fixtures: stub.js (messages/224).
+// The run ends by reloading with ?persist to check the maximized state survives a page load.
 const out = (k, v) => { document.getElementById("out").textContent += k + "=" + JSON.stringify(v) + "\n"; };
 const q = (s) => document.querySelector(s);
 const qa = (s) => [...document.querySelectorAll(s)];
@@ -16,6 +17,12 @@ const chip = (f) => q(`.bce-rwpanel__chips .bce-rw-chip[data-f="${f}"]`);
 const btn = (c, t) => [...c.querySelectorAll("button")].find((b) => b.textContent.startsWith(t));
 window.addEventListener("load", async () => {
   await wait(800);
+  if (location.search === "?persist") {
+    document.getElementById("out").textContent = sessionStorage.getItem("bceOut");
+    out("maxPersistsAcrossLoad", !!q(".bce-rwpanel.bce-rwpanel--max") && q(".bce-rwpanel__max").textContent === "⤡");
+    out("DONE", true);
+    return;
+  }
   out("pill", q(".bce-rwfab")?.textContent === "✨ 3 suggested" && !q(".bce-rwpanel"));
   if (location.hash === "#shot") { q(".bce-rwfab").click(); await wait(100); q('.bce-rw--row[data-file="p2.md"] .bce-rw-ver').click(); return; }
   q(".bce-rwfab").click(); await wait(200);
@@ -100,18 +107,41 @@ window.addEventListener("load", async () => {
   out("refreshAllFinished", all.textContent);
   chip("state:waiting").click(); await wait(50);
 
-  // HQ in the side panel
-  q(".bce-rwpanel__side").click(); await wait(50);
-  out("sidePanelAsked", window.__log.some((m) => m.type === "openSidePanel"));
+  // version and refresh are plain controls, not purple tag/label pills
+  const style = (el) => getComputedStyle(el);
+  const ver = r1().querySelector(".bce-rw-ver"), ref = r1().querySelector(".bce-rw-refresh"), lab = r1().querySelector(".bce-rw-chip[data-f]");
+  out("labelIsPill", style(lab).backgroundColor === "rgb(243, 239, 255)");
+  out("versionNotPill", !ver.classList.contains("bce-rw-chip") && style(ver).backgroundColor === "rgba(0, 0, 0, 0)" && style(ver).borderTopStyle === "none" && style(ver).color !== style(lab).color);
+  out("refreshNotPill", !ref.classList.contains("bce-rw-chip") && ref.textContent === "↻" && style(ref).backgroundColor !== style(lab).backgroundColor && style(ref).borderTopStyle === "none" && style(ref).color !== style(lab).color);
+
+  // maximize / restore / Esc (the side panel button is gone)
+  const p = () => q(".bce-rwpanel"), mx = () => q(".bce-rwpanel__max");
+  out("noSidePanel", !q(".bce-rwpanel__side") && !window.__log.some((m) => m.type === "openSidePanel"));
+  out("maxButton", mx().textContent === "⤢" && mx().title === "Maximize");
+  const w0 = p().getBoundingClientRect().width;
+  mx().click(); await wait(50);
+  const rc = p().getBoundingClientRect();
+  out("maximized", p().classList.contains("bce-rwpanel--max") && mx().textContent === "⤡" && mx().title === "Restore"
+    && rc.width > w0 && rc.height > innerHeight * 0.8 && Math.abs(rc.left + rc.width / 2 - document.documentElement.clientWidth / 2) < 2 && window.__local.bceRwUi.max === true);
+  mx().click(); await wait(50);
+  out("restored", !p().classList.contains("bce-rwpanel--max") && p().getBoundingClientRect().width === w0 && mx().textContent === "⤢" && window.__local.bceRwUi.max === false);
+  mx().click(); await wait(50);
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await wait(50);
+  out("escRestores", !p().classList.contains("bce-rwpanel--max") && window.__local.bceRwUi.max === false);
+  mx().click(); await wait(50);
 
   // clicking a row collapses to the pill (and remembers it); so does a Turbo visit
   r3().querySelector("a.bce-rw__link").addEventListener("click", (e) => e.preventDefault());
   r3().querySelector("a.bce-rw__link").click(); await wait(50);
   out("rowClickCollapses", !q(".bce-rwpanel") && !q(".bce-rwfab").hidden && window.__local.bceRwUi.open === false);
   q(".bce-rwfab").click(); await wait(50);
+  out("reopenKeepsMax", !!q(".bce-rwpanel.bce-rwpanel--max"));
   document.dispatchEvent(new Event("turbo:visit")); await wait(50);
-  out("turboVisitCollapses", !q(".bce-rwpanel"));
+  out("turboVisitCollapses", !q(".bce-rwpanel") && !q(".bce-rwfab").hidden);
   out("sortPersisted", window.__local.bceRwUi.sort === "active");
-  out("DONE", true);
+  q(".bce-rwfab").click(); await wait(50);
+  sessionStorage.setItem("bceLocal", JSON.stringify(window.__local));
+  sessionStorage.setItem("bceOut", document.getElementById("out").textContent);
+  location.replace(location.pathname + "?persist");
 });
 </script></body></html>

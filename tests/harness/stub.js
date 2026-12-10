@@ -61,7 +61,6 @@ window.chrome = {
         return { ok: true, session: "hq-draft-reply-messages-222-1", reused: false };
       }
       if (msg.type === "hqDraftCancel") return { ok: true };
-      if (msg.type === "openSidePanel") return { ok: true };
       if (msg.type === "hqAction") {
         const p = msg.payload;
         if (["send", "reject", "posted"].includes(p.action)) { const i = drafts.findIndex((d) => d.file === p.file); drafts.splice(i, 1); }
