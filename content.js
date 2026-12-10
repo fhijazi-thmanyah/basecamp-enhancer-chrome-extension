@@ -1510,9 +1510,8 @@
   let rwTimer = null;
   // The panel's own state, kept across pages in chrome.storage.local (v1.30.0):
   // open = expanded vs the "✨ N suggested" pill; sort/q/filters = the bar;
-  // tagsSeen = autocomplete for "+ tag"; max = the panel grown to a large overlay
-  // (v1.31.0, kept across collapse). Any navigation collapses it.
-  let rwUi = { open: false, max: false, sort: "active", q: "", filters: [], tagsSeen: [] };
+  // tagsSeen = autocomplete for "+ tag". Any navigation collapses it.
+  let rwUi = { open: false, sort: "active", q: "", filters: [], tagsSeen: [] };
   let rwPanelMsg = "";
   chrome.storage.local.get({ bceRwUi: null }, (v) => {
     if (v && v.bceRwUi) rwUi = { ...rwUi, ...v.bceRwUi };
@@ -1528,14 +1527,6 @@
     applyRunway();
   }
   document.addEventListener("turbo:visit", () => rwSetOpen(false), true);
-  function rwSetMax(max) {
-    rwUi.max = max;
-    rwSaveUi();
-    applyRunway();
-  }
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !e.defaultPrevented && rwUi.open && rwUi.max && document.querySelector(".bce-rwpanel")) rwSetMax(false);
-  });
   const rwTitles = new Map(); // url -> fetched page title
   const rwTitleReqs = new Set();
 
@@ -2129,7 +2120,7 @@
     head.append(ccEl("span", "bce-rw__tag", (d.kind === "chat" ? "chat · " : "") + rwName(d)), ccEl("span", "bce-rw__age",
       (t.last_active ? `active ${rwAgo(t.last_active)} ago` + (t.last_by ? ` (${t.last_by})` : "") : `drafted ${d.age} ago`)
       + (t.new_lines ? ` · ${t.new_lines} new` : "")));
-    a.append(head, ccEl("div", "bce-rw__preview", d.body));
+    a.append(head, ccEl("div", "bce-rw__preview", d.body.slice(0, 160)));
     const tools = ccEl("div", "bce-rw__chips");
     tools.append(rwVerButton(d, row, null), rwRefreshButton(d), rwStatus(d));
     const chips = ccEl("div", "bce-rw__chips");
@@ -2422,9 +2413,6 @@
     if (!panel) {
       panel = ccEl("div", "bce-rwpanel");
       const top = ccEl("div", "bce-rwpanel__top");
-      const max = ccEl("button", "bce-rw__btn bce-rwpanel__max");
-      max.type = "button";
-      max.addEventListener("click", () => rwSetMax(!rwUi.max));
       const tab = ccEl("a", "", "↗ tab");
       tab.href = hqUrl("/hq");
       tab.target = "_blank";
@@ -2443,7 +2431,7 @@
         rwBatch.armed = 0;
         rwRefresh(shown.filter((d) => rwBatch.files.includes(d.file)));
       });
-      top.append(ccEl("b", "", "✨ Suggested replies"), all, tab, max, x);
+      top.append(ccEl("b", "", "✨ Suggested replies"), all, tab, x);
       const bar = ccEl("div", "bce-rwpanel__bar");
       const q = ccEl("input", "bce-rwpanel__q");
       q.type = "search";
@@ -2463,10 +2451,6 @@
         ccEl("div", "bce-rwpanel__err"), ccEl("div", "bce-rwpanel__list"), dl);
       document.body.append(panel);
     }
-    panel.classList.toggle("bce-rwpanel--max", !!rwUi.max);
-    const maxBtn = panel.querySelector(".bce-rwpanel__max");
-    maxBtn.textContent = rwUi.max ? "⤡" : "⤢";
-    maxBtn.title = rwUi.max ? "Restore" : "Maximize";
     panel.querySelector(".bce-rwpanel__err").textContent = rwError || rwPanelMsg;
     const all = panel.querySelector(".bce-rwpanel__all");
     const live = rwBatch && !rwBatch.armed ? rwBatch.files.filter((f) => rwDrafts.some((d) => d.file === f && rwBusy(d))).length : 0;

@@ -612,15 +612,6 @@ html[data-bce-font] body :not(code, pre, kbd, samp, code *, pre *) {
 /* v1.30.0: collapsed = only the pill; expanded = only the panel, in the pill's corner */
 .bce-rwfab[hidden] { display: none; }
 .bce-rwfab[hidden] ~ .bce-rwpanel { bottom: 16px; }
-.bce-rwpanel__top .bce-rwpanel__max { padding: 4px 8px; }
-/* v1.31.0: maximized = the same panel as a large centered overlay, capped so text stays readable */
-.bce-rwfab[hidden] ~ .bce-rwpanel--max, .bce-rwpanel--max {
-  top: 24px; bottom: 24px; left: 50%; transform: translateX(-50%);
-  width: min(1100px, calc(100vw - 48px)); max-height: none;
-}
-.bce-rwpanel--max .bce-rwpanel__chips { max-height: 22vh; }
-.bce-rwpanel--max .bce-rwpanel__list { flex: 1; }
-.bce-rwpanel--max .bce-rw__preview { -webkit-line-clamp: 8; white-space: pre-wrap; font-size: 13px; }
 .bce-rwpanel__bar { display: flex; gap: 6px; padding: 8px 12px 0; }
 .bce-rwpanel__q { flex: 1; min-width: 0; font-size: 13px; padding: 5px 8px; border-radius: 6px; border: 1px solid rgba(0, 0, 0, 0.2); unicode-bidi: plaintext; }
 .bce-rwpanel__sort { font-size: 12px; border-radius: 6px; border: 1px solid rgba(0, 0, 0, 0.2); max-width: 45%; }
