@@ -1511,16 +1511,25 @@
   // The panel's own state, kept across pages in chrome.storage.local (v1.30.0):
   // open = expanded vs the "✨ N suggested" pill; sort/q/filters = the bar;
   // tagsSeen = autocomplete for "+ tag"; dir = "asc"/"desc", "" = the column's
-  // default (v1.33.0). Any navigation collapses it.
-  let rwUi = { open: false, sort: "active", dir: "", q: "", filters: [], tagsSeen: [] };
-  const rwOpenDims = new Set(); // filter groups expanded with "+N more" (this page only)
+  // default (v1.33.0); geo = {x, y, w, h} after he moves or resizes it, null = the
+  // CSS default (v1.35.0); openDims = filter groups expanded with "+N more".
+  // Any navigation collapses it. All of it lives in chrome.storage.local, shared by
+  // every tab and both Basecamp hosts, and follows other tabs' changes live; only
+  // the search text q stays per page (never saved).
+  let rwUi = { open: false, sort: "active", dir: "", q: "", filters: [], tagsSeen: [], geo: null, openDims: [] };
   let rwPanelMsg = "";
+  const rwTakeUi = (saved) => { if (saved) rwUi = { ...rwUi, ...saved, q: rwUi.q }; };
   chrome.storage.local.get({ bceRwUi: null }, (v) => {
-    if (v && v.bceRwUi) rwUi = { ...rwUi, ...v.bceRwUi };
+    rwTakeUi(v && v.bceRwUi);
+    if (rwLoaded) applyRunway();
+  });
+  chrome.storage.onChanged?.addListener((ch, area) => {
+    if (area !== "local" || !ch.bceRwUi || JSON.stringify(ch.bceRwUi.newValue) === JSON.stringify({ ...rwUi, q: undefined })) return;
+    rwTakeUi(ch.bceRwUi.newValue);
     if (rwLoaded) applyRunway();
   });
   function rwSaveUi() {
-    if (ctxAlive()) try { chrome.storage.local.set({ bceRwUi: rwUi }); } catch { /* orphaned */ }
+    if (ctxAlive()) try { chrome.storage.local.set({ bceRwUi: { ...rwUi, q: undefined } }); } catch { /* orphaned */ }
   }
   function rwSetOpen(open) {
     if (rwUi.open === open) return;
@@ -1529,6 +1538,50 @@
     applyRunway();
   }
   document.addEventListener("turbo:visit", () => rwSetOpen(false), true);
+
+  // Panel move/resize (v1.35.0): pointer-capture handles on every edge and corner plus
+  // a header drag. CSS `resize` only offers the bottom-right corner, and the panel sits
+  // bottom-left, so it would grow away from the grip. Saved geometry is clamped into
+  // the viewport whenever it is applied.
+  function rwClampGeo(g) {
+    const vw = window.innerWidth, vh = window.innerHeight; // like the CSS 100vw default
+    const w = Math.round(Math.min(Math.max(g.w, 360), vw - 16)), h = Math.round(Math.min(Math.max(g.h, 240), vh - 16));
+    return { w, h, x: Math.round(Math.min(Math.max(g.x, 8), vw - w - 8)), y: Math.round(Math.min(Math.max(g.y, 8), vh - h - 8)) };
+  }
+  function rwPlace(panel) {
+    const g = rwUi.geo && rwClampGeo(rwUi.geo);
+    Object.assign(panel.style, g
+      ? { left: g.x + "px", top: g.y + "px", width: g.w + "px", height: g.h + "px", bottom: "auto", maxHeight: "none" }
+      : { left: "", top: "", width: "", height: "", bottom: "", maxHeight: "" });
+  }
+  function rwGrab(e, panel, mode) {
+    if (e.button !== 0 || (mode === "move" && e.target.closest("button, a, input, select"))) return;
+    e.preventDefault();
+    const el = e.currentTarget, r = panel.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+    const g0 = { x: r.left, y: r.top, w: r.width, h: r.height };
+    try { el.setPointerCapture(e.pointerId); } catch { /* synthetic event */ }
+    const move = (ev) => {
+      const dx = ev.clientX - x0, dy = ev.clientY - y0, g = { ...g0 };
+      if (mode === "move") { g.x += dx; g.y += dy; } else {
+        if (mode.includes("e")) g.w += dx;
+        if (mode.includes("s")) g.h += dy;
+        if (mode.includes("w")) { g.w = Math.max(360, g.w - dx); g.x = g0.x + g0.w - g.w; }
+        if (mode.includes("n")) { g.h = Math.max(240, g.h - dy); g.y = g0.y + g0.h - g.h; }
+      }
+      rwUi.geo = rwClampGeo(g);
+      rwPlace(panel);
+    };
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+      rwSaveUi();
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+  }
+  window.addEventListener("resize", () => { const p = document.querySelector(".bce-rwpanel"); if (p) rwPlace(p); });
   const rwTitles = new Map(); // url -> fetched page title
   const rwTitleReqs = new Set();
 
@@ -1983,8 +2036,13 @@
   // Table columns (v1.33.0): every header sorts; board and project share a column.
   // Text columns start A to Z, the others newest/highest first; a second click flips.
   const RW_SORTS = { title: ["Title", "Title"], board: ["Board", "Board"], project: ["Project", "Project"], active: ["Act", "Last active"],
-    drafted: ["Dft", "Last drafted"], created: ["New", "Draft created"], thread: ["Thr", "Thread created"], version: ["v", "Version"] };
-  const RW_ASC = new Set(["title", "board", "project"]);
+    drafted: ["Dft", "Last drafted"], created: ["New", "Draft created"], thread: ["Thr", "Thread created"], version: ["v", "Version"],
+    session: ["◉", "Claude session (running, waiting, idle, dead)"] };
+  const RW_ASC = new Set(["title", "board", "project", "session"]);
+  // HQ's session_state -> the dot: [class, words]; order = the Session sort groups
+  const RW_SESS = { working: ["run", "running"], waiting: ["wait", "waiting for input"], idle: ["idle", "idle"], unknown: ["idle", "status unknown"],
+    done: ["dead", "finished (claude exited)"], gone: ["dead", "gone (no tmux session)"] };
+  const rwSessRank = (d) => !d.session ? 4 : ["run", "wait", "idle", "dead"].indexOf((RW_SESS[d.session_state] || RW_SESS.unknown)[0]);
   const RW_TIMES = { active: (d) => d.thread?.last_active || d.activity, drafted: (d) => d.drafted, created: (d) => d.created, thread: (d) => d.thread?.created };
   const rwSortKey = () => (RW_SORTS[rwUi.sort] ? rwUi.sort : "active");
   const rwSortDir = () => rwUi.dir || (RW_ASC.has(rwSortKey()) ? "asc" : "desc");
@@ -2043,6 +2101,7 @@
       version: num((d) => d.version),
       board: txt((d) => d.labels?.board),
       title: txt(rwName),
+      session: (a, b) => rwSessRank(a) - rwSessRank(b) || by.active(a, b),
       project: txt((d) => d.labels?.project),
     };
     const key = rwSortKey(), sign = rwSortDir() === (RW_ASC.has(key) ? "asc" : "desc") ? 1 : -1;
@@ -2090,7 +2149,7 @@
     const counts = new Map();
     for (const d of rwDrafts) for (const f of rwFacets(d)) counts.set(f, (counts.get(f) || 0) + 1);
     for (const f of rwUi.filters) if (!counts.has(f)) counts.set(f, 0);
-    const sig = JSON.stringify([...counts].sort()) + "|" + rwUi.filters.join("|") + "|" + [...rwOpenDims].join("|");
+    const sig = JSON.stringify([...counts].sort()) + "|" + rwUi.filters.join("|") + "|" + rwUi.openDims.join("|");
     if (host.dataset.sig === sig) return;
     host.dataset.sig = sig;
     host.textContent = "";
@@ -2102,10 +2161,15 @@
       const chips = fs.map((f) => rwChip(f, counts.get(f)));
       const more = ccEl("button", "bce-rw-more", "less ▴");
       more.type = "button";
-      more.addEventListener("click", (e) => { e.stopPropagation(); rwOpenDims.has(dim) ? rwOpenDims.delete(dim) : rwOpenDims.add(dim); applyRunway(); });
+      more.addEventListener("click", (e) => {
+        e.stopPropagation();
+        rwUi.openDims = rwUi.openDims.includes(dim) ? rwUi.openDims.filter((x) => x !== dim) : [...rwUi.openDims, dim];
+        rwSaveUi();
+        applyRunway();
+      });
       g.append(ccEl("span", "bce-rwpanel__dim", label), ...chips, more);
       host.append(g);
-      if (rwOpenDims.has(dim)) { g.classList.add("bce-rwpanel__group--open"); continue; }
+      if (rwUi.openDims.includes(dim)) { g.classList.add("bce-rwpanel__group--open"); continue; }
       more.hidden = true;
       const spare = chips.filter((b) => !on(b.dataset.f));
       for (let n = 1; g.clientWidth && g.scrollWidth > g.clientWidth && spare.length; n++) {
@@ -2159,7 +2223,7 @@
 
   // Panel row: a link to the thread whose composer holds the draft (clicking it
   // collapses the panel), then its label chips (click = filter) and tags.
-  const rwRowSig = (d) => JSON.stringify([rwName(d), d.body, d.labels, d.tags, rwUi.filters, d.version, !!d.suggested, d.revising, d.thread,
+  const rwRowSig = (d) => JSON.stringify([rwName(d), d.body, d.labels, d.tags, rwUi.filters, d.version, !!d.suggested, d.revising, d.thread, d.session, d.session_state,
     Object.values(RW_TIMES).map((f) => rwAge(f(d)))]);
   function rwRow(d) {
     const row = ccEl("div", "bce-rw bce-rw--row");
@@ -2174,8 +2238,11 @@
     head.append(ccEl("span", "bce-rw__tag", (d.kind === "chat" ? "chat · " : "") + rwName(d)), ccEl("span", "bce-rw__age",
       [t.last_by ? `(${t.last_by})` : "", t.new_lines ? `${t.new_lines} new` : ""].filter(Boolean).join(" · ")));
     a.append(head, ccEl("div", "bce-rw__preview", d.body.slice(0, 160)));
-    const chips = ccEl("div", "bce-rw__chips");
-    chips.append(rwRefreshButton(d), rwStatus(d), ...rwFacets(d).filter((f) => rwDim(f) !== "tag").map((f) => rwChip(f)));
+    const tools = ccEl("div", "bce-rw__chips");
+    tools.append(rwRefreshButton(d), rwStatus(d));
+    const chips = ccEl("div", "bce-rw__cell bce-rw__chips bce-rw__labels");
+    // board and project already have their own column
+    chips.append(...rwFacets(d).filter((f) => !["tag", "board", "project"].includes(rwDim(f))).map((f) => rwChip(f)));
     for (const t of d.tags || []) {
       const x = ccEl("button", "bce-rw-chip bce-rw-chip__x", "×");
       x.type = "button";
@@ -2190,7 +2257,16 @@
     add.addEventListener("click", (e) => { e.stopPropagation(); rwTagInput(d, add); });
     chips.append(add);
     const title = ccEl("div", "bce-rw__cell");
-    title.append(a, chips);
+    title.append(a, tools);
+    const sess = ccEl("div", "bce-rw__cell bce-rw__sess");
+    if (d.session) {
+      const [cls, words] = RW_SESS[d.session_state] || RW_SESS.unknown;
+      const dot = ccEl(d.session.startsWith("hq-") ? "a" : "span", "bce-rw-dot");
+      dot.dataset.state = cls;
+      dot.title = `${d.session}: ${words}` + (d.session.startsWith("hq-") ? " (open in HQ)" : "");
+      if (dot.tagName === "A") { dot.href = hqUrl("/#w-" + d.session); dot.target = "_blank"; }
+      sess.append(dot);
+    }
     const where = ccEl("div", "bce-rw__cell bce-rw__where");
     where.dir = "auto";
     where.append(ccEl("div", "", d.labels?.board || ""), ccEl("div", "bce-rw__project", d.labels?.project || ""));
@@ -2202,7 +2278,7 @@
     });
     const ver = ccEl("div", "bce-rw__cell");
     ver.append(rwVerButton(d, row, null, true));
-    row.append(title, where, ...times, ver);
+    row.append(title, where, chips, sess, ...times, ver);
     return row;
   }
 
@@ -2478,6 +2554,20 @@
     if (!panel) {
       panel = ccEl("div", "bce-rwpanel");
       const top = ccEl("div", "bce-rwpanel__top");
+      top.title = "Drag to move. Double-click to reset the size.";
+      top.addEventListener("pointerdown", (e) => rwGrab(e, panel, "move"));
+      top.addEventListener("dblclick", (e) => {
+        if (e.target.closest("button, a, input, select")) return;
+        rwUi.geo = null;
+        rwSaveUi();
+        rwPlace(panel);
+      });
+      for (const m of ["n", "s", "e", "w", "ne", "nw", "se", "sw"]) {
+        const h = ccEl("div", "bce-rwpanel__rz");
+        h.dataset.rz = m;
+        h.addEventListener("pointerdown", (e) => rwGrab(e, panel, m));
+        panel.append(h);
+      }
       const tab = ccEl("a", "", "↗ tab");
       tab.href = hqUrl("/hq");
       tab.target = "_blank";
@@ -2507,13 +2597,15 @@
       q.addEventListener("input", () => { rwUi.q = q.value; rwSaveUi(); applyRunway(); });
       bar.append(q);
       const cols = ccEl("div", "bce-rwpanel__cols");
-      for (const keys of [["title"], ["board", "project"], ["active"], ["drafted"], ["created"], ["thread"], ["version"]]) {
-        const cell = ccEl("div", "bce-rwpanel__col");
+      for (const keys of [["title"], ["board", "project"], [], ["session"], ["active"], ["drafted"], ["created"], ["thread"], ["version"]]) {
+        const cell = ccEl("div", "bce-rwpanel__col", keys.length ? "" : "Labels");
         for (const k of keys) {
-          const b = ccEl("button", "bce-rwpanel__sorter");
+          // the arrow has a fixed slot that is always there, so no header ever moves
+          const b = ccEl("button", "bce-rwpanel__sorter", RW_SORTS[k][0]);
           b.type = "button";
           b.dataset.sort = k;
           b.title = RW_SORTS[k][1];
+          b.append(ccEl("span", "bce-rwpanel__arrow"));
           b.addEventListener("click", () => rwSortBy(k));
           cell.append(b);
         }
@@ -2526,11 +2618,12 @@
       panel.append(top, bar, ccEl("div", "bce-rwpanel__chips"), ccEl("div", "bce-rwpanel__count"),
         ccEl("div", "bce-rwpanel__err"), list, dl);
       document.body.append(panel);
+      rwPlace(panel);
     }
     panel.querySelector(".bce-rwpanel__err").textContent = rwError || rwPanelMsg;
     for (const b of panel.querySelectorAll(".bce-rwpanel__sorter")) {
       const on = b.dataset.sort === rwSortKey();
-      b.textContent = RW_SORTS[b.dataset.sort][0] + (on ? (rwSortDir() === "asc" ? " ▲" : " ▼") : "");
+      b.lastChild.textContent = on ? (rwSortDir() === "asc" ? " ▲" : " ▼") : "";
       b.classList.toggle("bce-rwpanel__sorter--on", on);
     }
     const all = panel.querySelector(".bce-rwpanel__all");

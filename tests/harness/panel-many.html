@@ -42,6 +42,7 @@ window.addEventListener("load", async () => {
   out("rowChipsHaveAvatars", !!q('.bce-rwpanel .bce-rw--row .bce-rw-chip[data-f^="person:"] .bce-rw-av'));
   more.click(); await wait(50);
   const open = group("people");
+  out("openGroupSaved", window.__local.bceRwUi.openDims.includes("person"));
   out("moreExpands", open.classList.contains("bce-rwpanel__group--open") && shown(open).length === 15 && open.querySelector(".bce-rw-more").textContent === "less ▴");
   open.querySelector(".bce-rw-more").click(); await wait(50);
   out("lessCollapses", !group("people").classList.contains("bce-rwpanel__group--open") && shown(group("people")).length < 15);
@@ -51,6 +52,17 @@ window.addEventListener("load", async () => {
   const bar2 = q(".bce-rwpanel__bar").getBoundingClientRect(), list = q(".bce-rwpanel__list").getBoundingClientRect();
   const lastGroup = qa(".bce-rwpanel__group").pop().getBoundingClientRect();
   out("noOverlap", lastGroup.bottom <= list.top + 1 && qa(".bce-rwpanel__group")[0].getBoundingClientRect().top >= bar2.bottom);
+  // Session column: a dot per author-session state, words + HQ link on hover, empty when there is no session
+  q(".bce-rwpanel__clear").click(); await wait(50);
+  const dot = (f) => q(`.bce-rw--row[data-file="${f}"] .bce-rw__sess .bce-rw-dot`);
+  out("sessionDots", ["m0.md", "m1.md", "m2.md", "m3.md", "m4.md", "m5.md"].map((f) => dot(f)?.dataset.state).join(",") === "run,wait,idle,dead,dead,idle"
+    && dot("m0.md").title === "hq-draft-0: running (open in HQ)" && dot("m0.md").getAttribute("href").endsWith("/#w-hq-draft-0")
+    && dot("m1.md").tagName === "SPAN" && dot("m1.md").title === "metrics: waiting for input"
+    && getComputedStyle(dot("m0.md")).backgroundColor !== getComputedStyle(dot("m3.md")).backgroundColor);
+  out("sessionMissingIsEmpty", q('.bce-rw--row[data-file="m6.md"] .bce-rw__sess').children.length === 0);
+  q('.bce-rwpanel__sorter[data-sort="session"]').click(); await wait(50);
+  const ranks = qa(".bce-rwpanel .bce-rw--row").map((r) => ({ run: 0, wait: 1, idle: 2, dead: 3 })[r.querySelector(".bce-rw-dot")?.dataset.state] ?? 4);
+  out("sessionSortGroups", ranks.every((x, i) => i === 0 || ranks[i - 1] <= x) && ranks[0] === 0 && ranks.at(-1) === 4);
   out("DONE", true);
 });
 </script></body></html>

@@ -7,7 +7,10 @@
 <script>
 // The "Suggested replies" panel (v1.30.0): pill/collapse, search, sort, filter chips,
 // labels, tags, versions, refresh; a table with sortable headers since v1.33.0.
-// Fixtures: stub.js (messages/224). Ends by reloading with ?reload to check the sort is kept.
+// Fixtures: stub.js (messages/224). Ends by reloading with ?reload (sort, size, position kept)
+// and ?clamp (an oversized saved geometry is pulled back into the viewport). ?second is a
+// second page instance in an iframe: it only renders, the parent inspects it.
+// Run at a 1200px-wide window, so the panel gets its real 860px default.
 const out = (k, v) => { document.getElementById("out").textContent += k + "=" + JSON.stringify(v) + "\n"; };
 const q = (s) => document.querySelector(s);
 const qa = (s) => [...document.querySelectorAll(s)];
@@ -19,10 +22,40 @@ const arrows = () => qa(".bce-rwpanel__sorter").filter((b) => /[▲▼]/.test(b.
 const cell = (f, col) => q(`.bce-rw--row[data-file="${f}"] .bce-rw__time[data-col="${col}"]`);
 const btn = (c, t) => [...c.querySelectorAll("button")].find((b) => b.textContent.startsWith(t));
 window.addEventListener("load", async () => {
+  if (location.search === "?second") return;
   await wait(800);
+  const rect = () => q(".bce-rwpanel").getBoundingClientRect();
   if (location.search === "?reload") {
     document.getElementById("out").textContent = sessionStorage.getItem("bceOut");
     out("sortSurvivesReload", JSON.stringify(arrows()) === '["title▼"]' && rows().join(",") === "p3.md,p2.md,p1.md");
+    const g = JSON.parse(sessionStorage.getItem("bceGeo")), r = rect();
+    out("geometrySurvivesReload", Math.round(r.left) === g.x && Math.round(r.top) === g.y && Math.round(r.width) === g.w && Math.round(r.height) === g.h);
+    // a filter set here must show up in a second page instance, with the same sort
+    q('.bce-rwpanel__chips .bce-rw-chip[data-f="state:waiting"]').click(); await wait(50);
+    sessionStorage.setItem("bceLocal", JSON.stringify(window.__local));
+    const fr = document.createElement("iframe");
+    fr.style.cssText = "width:1100px;height:700px";
+    fr.src = location.pathname + "?second";
+    document.body.append(fr);
+    await wait(1500);
+    const d2 = fr.contentDocument, rows2 = [...d2.querySelectorAll(".bce-rwpanel .bce-rw--row")].map((x) => x.dataset.file);
+    const arrows2 = [...d2.querySelectorAll(".bce-rwpanel__sorter")].filter((b) => /[▲▼]/.test(b.textContent)).map((b) => b.dataset.sort + b.textContent.slice(-1));
+    out("secondInstanceSameSortAndFilter", JSON.stringify(arrows2) === '["title▼"]' && rows2.join(",") === "p3.md,p1.md"
+      && !!d2.querySelector('.bce-rwpanel__chips .bce-rw-chip--on[data-f="state:waiting"]'));
+    fr.remove();
+    const local = JSON.parse(JSON.stringify(window.__local));
+    local.bceRwUi.geo = { x: 5000, y: -300, w: 9999, h: 9999 };
+    sessionStorage.setItem("bceLocal", JSON.stringify(local));
+    sessionStorage.setItem("bceOut", document.getElementById("out").textContent);
+    location.replace(location.pathname + "?clamp");
+    return;
+  }
+  if (location.search === "?clamp") {
+    document.getElementById("out").textContent = sessionStorage.getItem("bceOut");
+    const r = rect(), vw = innerWidth;
+    out("oversizedGeometryClamped", r.left >= 8 && r.top >= 8 && r.right <= vw - 8 + 0.5 && r.bottom <= innerHeight - 8 + 0.5 && r.width > 360);
+    out("sortAndFilterSurviveReload", JSON.stringify(arrows()) === '["title▼"]' && rows().join(",") === "p3.md,p1.md"
+      && !!q('.bce-rwpanel__chips .bce-rw-chip--on[data-f="state:waiting"]'));
     out("DONE", true);
     return;
   }
@@ -31,6 +64,22 @@ window.addEventListener("load", async () => {
   q(".bce-rwfab").click(); await wait(200);
   out("expandedHidesPill", !!q(".bce-rwpanel") && q(".bce-rwfab").hidden);
   out("persistedOpen", window.__local.bceRwUi?.open === true);
+  // labels and tags have their own column; the title cell keeps link, preview and refresh
+  const r1row = q('.bce-rw--row[data-file="p1.md"]'), cells = [...r1row.children];
+  out("labelsColumn", qa(".bce-rwpanel__col")[2].textContent === "Labels" && cells[2].classList.contains("bce-rw__labels")
+    && !!cells[2].querySelector('[data-f="state:waiting"]') && !!cells[2].querySelector('[data-f="tag:urgent"]') && !!cells[2].querySelector(".bce-rw-chip--add")
+    && !cells[0].querySelector(".bce-rw-chip") && !!cells[0].querySelector(".bce-rw-refresh") && !!cells[0].querySelector(".bce-rw__preview"));
+  // headers never move: not on hover (the real :hover rules, applied through a class) and not on a sort click
+  const boxes = () => qa(".bce-rwpanel__col, .bce-rwpanel__sorter").map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(","); }).join("|");
+  const sheet = document.createElement("style"); document.head.append(sheet);
+  for (const s of [...document.styleSheets]) for (const r of [...(s.cssRules || [])])
+    if (r.selectorText?.includes("bce-rwpanel__sorter") && r.selectorText.includes(":hover")) sheet.sheet.insertRule(r.cssText.replaceAll(":hover", ".bce-test-hover"));
+  const b0 = boxes(); let hoverSame = sheet.sheet.cssRules.length >= 2;
+  for (const s of qa(".bce-rwpanel__sorter")) { s.classList.add("bce-test-hover"); hoverSame &&= boxes() === b0 && getComputedStyle(s).fontWeight === "600"; s.classList.remove("bce-test-hover"); }
+  hdr("board").click(); await wait(50);
+  const afterSort = boxes() === b0;
+  hdr("active").click(); await wait(50);
+  out("headersStable", hoverSame && afterSort && boxes() === b0);
   out("defaultSortLastActive", JSON.stringify(arrows()) === '["active▼"]' && JSON.stringify(rows()) === '["p1.md","p3.md","p2.md"]');
   out("noSortDropdown", !q(".bce-rwpanel__sort") && !q(".bce-rwpanel select"));
   out("titlesFromThread", q('.bce-rw--row[data-file="p1.md"] .bce-rw__tag').textContent === "مراقبة Pixop");
@@ -46,7 +95,7 @@ window.addEventListener("load", async () => {
   hdr("title").click(); await wait(50);
   out("headerClickFlips", JSON.stringify(arrows()) === '["title▼"]' && rows().join(",") === "p3.md,p2.md,p1.md" && window.__local.bceRwUi.dir === "desc");
   hdr("project").click(); await wait(50);
-  out("oneArrowOnly", arrows().length === 1 && arrows()[0] === "project▲" && qa(".bce-rwpanel__sorter").length === 8);
+  out("oneArrowOnly", arrows().length === 1 && arrows()[0] === "project▲" && qa(".bce-rwpanel__sorter").length === 9);
   hdr("active").click(); await wait(50);
   out("backToActive", JSON.stringify(arrows()) === '["active▼"]' && rows().join(",") === "p1.md,p3.md,p2.md");
 
@@ -64,6 +113,7 @@ window.addEventListener("load", async () => {
   const s = q(".bce-rwpanel__q");
   s.value = "عمار"; s.dispatchEvent(new Event("input")); await wait(50);
   out("searchArabicNormalized", rows().join(",") === "p1.md");
+  out("searchNotSaved", !("q" in window.__local.bceRwUi) || window.__local.bceRwUi.q === "");
   s.value = "zzz"; s.dispatchEvent(new Event("input")); await wait(50);
   out("emptyMatch", q(".bce-rwpanel__count").textContent === "no suggestions match · clear filters" && rows().length === 0);
   q(".bce-rwpanel__clear").click(); await wait(50);
@@ -146,6 +196,37 @@ window.addEventListener("load", async () => {
   out("turboVisitCollapses", !q(".bce-rwpanel") && !q(".bce-rwfab").hidden);
   out("sortPersisted", window.__local.bceRwUi.sort === "active");
   q(".bce-rwfab").click(); await wait(50);
+
+  // move and resize (v1.35.0)
+  const ptr = (el, type, x, y) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: x, clientY: y }));
+  const drag = async (el, x, y, dx, dy) => { ptr(el, "pointerdown", x, y); ptr(el, "pointermove", x + dx, y + dy); ptr(el, "pointerup", x + dx, y + dy); await wait(30); };
+  const def = Math.min(860, innerWidth - 32);
+  out("defaultWidth", Math.abs(rect().width - def) < 1 && !window.__local.bceRwUi.geo);
+  let r0 = rect();
+  const east = q('.bce-rwpanel__rz[data-rz="e"]');
+  await drag(east, r0.right - 2, r0.top + 100, -100, 0);
+  out("edgeDragResizes", Math.abs(rect().width - (r0.width - 100)) < 1 && Math.abs(rect().left - r0.left) < 1 && window.__local.bceRwUi.geo?.w === Math.round(r0.width - 100));
+  r0 = rect();
+  const top = q(".bce-rwpanel__top");
+  await drag(top, r0.left + 300, r0.top + 10, 20, -30);
+  out("headerDragMoves", Math.abs(rect().left - (r0.left + 20)) < 1 && Math.abs(rect().top - (r0.top - 30)) < 1 && window.__local.bceRwUi.geo.x === Math.round(r0.left + 20));
+  const all2 = q(".bce-rwpanel__all"); const before = all2.textContent;
+  await drag(all2, 200, r0.top + 10, 50, 50);
+  out("buttonsDoNotDrag", Math.abs(rect().left - (r0.left + 20)) < 1);
+  if (all2.textContent !== before) { all2.click(); await wait(20); } // a stray arm click must not linger
+  top.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); await wait(30);
+  out("doubleClickResets", !window.__local.bceRwUi.geo && Math.abs(rect().width - def) < 1 && q(".bce-rwpanel").style.top === "");
+  r0 = rect();
+  await drag(q('.bce-rwpanel__rz[data-rz="e"]'), r0.right - 2, r0.top + 100, 500 - r0.width, 0);
+  out("narrowHidesThrThenNew", Math.round(rect().width) === 500 && getComputedStyle(hdr("thread").parentElement).display === "none"
+    && getComputedStyle(hdr("created").parentElement).display === "none" && getComputedStyle(hdr("drafted").parentElement).display !== "none"
+    && hdr("title").parentElement.getBoundingClientRect().width >= 200);
+  top.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); await wait(30);
+  r0 = rect();
+  await drag(q('.bce-rwpanel__rz[data-rz="ne"]'), r0.right - 2, r0.top + 2, -80, -40);
+  await drag(top, r0.left + 300, r0.top - 30, 30, 0);
+  sessionStorage.setItem("bceGeo", JSON.stringify(window.__local.bceRwUi.geo));
+
   hdr("title").click(); await wait(30); hdr("title").click(); await wait(50);
   sessionStorage.setItem("bceLocal", JSON.stringify(window.__local));
   sessionStorage.setItem("bceOut", document.getElementById("out").textContent);

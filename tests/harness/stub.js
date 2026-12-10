@@ -43,6 +43,10 @@ if (location.pathname.includes("/messages/225")) drafts.splice(0, drafts.length,
   labels: { project: ["فرقة البث", "نعيم", "الاستكشاف"][i % 3], kind: i % 4 ? "comment" : "ping", people: [PEOPLE[i % 15]], age: ["<1h", "today", ">24h"][i % 3],
     board: BOARDS[i % 5], waiting: i % 2 === 0, replied: i % 3 === 0, edited: i % 5 === 0, update: i % 7 === 0 },
   tags: i % 6 ? [] : ["urgent"] })));
+// author sessions as HQ sends them: one per state, then none
+if (location.pathname.includes("/messages/225")) drafts.forEach((d, i) => Object.assign(d, i % 7 === 6 ? {} : {
+  session: ["hq-draft-0", "metrics", "hq-desk-1", "hq-old-1", "streaming", "hq-x-1"][i % 7],
+  session_state: ["working", "waiting", "idle", "done", "gone", "unknown"][i % 7] }));
 // avatars as HQ sends them: one loads, one is a dead URL (initials), أحمد العطوان has none (initials)
 if (location.pathname.includes("/messages/225")) for (const d of drafts) d.labels.avatars = {
   "عبدالهادي": "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#2a7"/></svg>'),
