@@ -2260,6 +2260,8 @@
     // ↻ and its status sit on the title line, so a row is never taller than its labels
     const tools = ccEl("div", "bce-rw__tools");
     tools.append(rwRefreshButton(d), rwStatus(d));
+    const hist = rwHistoryLink(d);
+    if (hist) tools.prepend(hist);
     const chips = ccEl("div", "bce-rw__cell bce-rw__chips bce-rw__labels");
     // board and project already have their own column
     // board/project/squad, by and to have their own columns; topic is a muted tag, not a label
@@ -2394,6 +2396,19 @@
     host.append(m);
   }
   // ↻ = HQ re-reads the thread and revises the draft (claude -p); his edits only get a suggestion
+  // 🕘 opens the card's timeline on HQ (/card#<card url>, v1.39.0); only card threads have one
+  function rwHistoryLink(d) {
+    const card = (rwUrl(d) || d.url || "").split("#")[0];
+    if (!/\/card_tables\/cards\/\d+/.test(card)) return null;
+    const h = ccEl("a", "bce-rw-hist", "🕘");
+    h.href = hqUrl("/card#" + encodeURIComponent(card));
+    h.target = "_blank";
+    h.rel = "noopener";
+    h.title = "card history: replay this card on HQ";
+    h.addEventListener("click", (e) => e.stopPropagation());
+    return h;
+  }
+
   function rwRefreshButton(d) {
     const b = ccEl("button", "bce-rw-refresh", rwBusy(d) ? "⟳" : "↻");
     b.type = "button";

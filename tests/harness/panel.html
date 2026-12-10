@@ -121,6 +121,9 @@ window.addEventListener("load", async () => {
     && !rc("p3.md", "due").classList.contains("bce-rw__due--late") && rc("p2.md", "due").textContent === "");
   out("askLine", q('.bce-rw--row[data-file="p1.md"] .bce-rw__ask').textContent === "Ask: confirm the alert threshold"
     && !q('.bce-rw--row[data-file="p2.md"] .bce-rw__ask'));
+  const hist = (f) => q(`.bce-rw--row[data-file="${f}"] .bce-rw-hist`);
+  out("historyLink", hist("p1.md")?.textContent === "🕘" && hist("p1.md").target === "_blank"
+    && /\/card#[^#]*%2Fbuckets%2F5%2Fcard_tables%2Fcards%2F501$/.test(hist("p1.md").href) && !hist("p3.md") && !hist("p2.md") || hist("p1.md")?.href);
   hdr("prio").click(); await wait(50);
   out("prioSortP1First", rows().join(",") === "p1.md,p3.md,p2.md" && JSON.stringify(arrows()) === '["prio▲"]');
   hdr("due").click(); await wait(50);

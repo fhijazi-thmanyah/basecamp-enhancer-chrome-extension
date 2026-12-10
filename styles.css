@@ -763,6 +763,8 @@ a.bce-rw__sess:hover { background: rgba(0, 0, 0, 0.07); }
 .bce-rw-refresh { all: unset; font-size: 13px; line-height: 1; color: #666; cursor: pointer; padding: 3px 6px; border-radius: 6px; align-self: center; }
 .bce-rw-refresh:hover { background: rgba(0, 0, 0, 0.07); color: #222; }
 .bce-rw-refresh:disabled { cursor: progress; }
+.bce-rw-hist { font-size: 12px; line-height: 1; text-decoration: none; padding: 3px 4px; border-radius: 6px; align-self: center; opacity: .6; }
+.bce-rw-hist:hover { background: rgba(0, 0, 0, 0.07); opacity: 1; }
 .bce-dark .bce-rw-ver { color: #9a9aa8; }
 .bce-dark .bce-rw-ver:hover { color: #ddd; }
 .bce-dark .bce-rw-refresh { color: #aaa; }
