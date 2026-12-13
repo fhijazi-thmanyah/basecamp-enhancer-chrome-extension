@@ -2843,7 +2843,7 @@
   }
 
   // ---- Feature: Basecamp link status ------------------------------------
-  // A small pill at the start of every card / to-do link inside rendered
+  // A small pill at the end of every card / to-do link inside rendered
   // content: the card's column right now (✓ when completed), or ✓ / ○ for a
   // to-do. HQ (/api/bc-status) asks Basecamp live and keeps each answer 5 min;
   // like the GitHub icons, nothing draws until the answer arrives.
@@ -2879,7 +2879,7 @@
     s.dataset.state = v.state;
     s.title = v.label;
     s.textContent = v.text;
-    a.prepend(s);
+    a.append(s); // after the title, like Jira/Linear status badges
   }
 
   function applyBcStatus(root = document) {

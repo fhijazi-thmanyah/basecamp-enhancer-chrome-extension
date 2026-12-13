@@ -849,7 +849,7 @@ a.bce-rw__sess:hover { background: rgba(0, 0, 0, 0.07); }
 /* Basecamp link status (content.js applyBcStatus): the card's column or a
    to-do's done/open, a quiet gray pill so it never reads as a Basecamp label. */
 .bce-bcs {
-  display: inline-block; margin-inline-end: 4px; padding: 0 6px;
+  display: inline-block; margin-inline-start: 4px; padding: 0 6px;
   border-radius: 9px; font-size: 11px; line-height: 16px; vertical-align: 1px;
   background: #eef0f2; color: #59636e; text-decoration: none; white-space: nowrap;
 }
