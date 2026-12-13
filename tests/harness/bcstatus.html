@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="/ext/styles.css">
+<script src="/stub.js"></script><script src="/ext/content.js"></script></head>
+<body style="font:15px/1.8 sans-serif;padding:16px;background:#fff">
+<div class="formatted_content" id="msg" dir="rtl">
+  <div>شوف <a href="https://app.basecamp.com/4149173/buckets/1/card_tables/cards/11">عطّل بث مباراة العلا والجيل</a> بطاقة قيد التطوير</div>
+  <div><a href="https://3.basecamp.com/4149173/buckets/1/card_tables/cards/12#__recording_5">Fix login on TV</a> card on 3. host, with a fragment</div>
+  <div><a href="https://app.basecamp.com/4149173/buckets/1/card_tables/cards/13">بطاقة منتهية</a> completed card</div>
+  <div><a href="https://app.basecamp.com/4149173/buckets/1/card_tables/cards/14">old card</a> trashed card</div>
+  <div><a href="https://app.basecamp.com/4149173/buckets/1/todos/21">تسليم المشاريع</a> open to-do</div>
+  <div><a href="https://app.basecamp.com/4149173/buckets/1/todos/22">مهمة منجزة</a> done to-do</div>
+  <div><a href="https://app.basecamp.com/4149173/buckets/1/card_tables/cards/99">no access</a> → no pill</div>
+  <div><a href="https://app.basecamp.com/4149173/buckets/1/messages/7">a message</a> → no pill</div>
+</div>
+<a href="https://app.basecamp.com/4149173/buckets/1/card_tables/cards/11">outside rendered content → no pill</a>
+<div contenteditable="true"><a href="https://app.basecamp.com/4149173/buckets/1/card_tables/cards/11">in a composer → no pill</a></div>
+<pre id="out"></pre>
+<script>
+setTimeout(() => {
+  const pills = [...document.querySelectorAll(".bce-bcs")].map((s) => s.dataset.state + "|" + s.textContent + "|" + s.title);
+  document.getElementById("out").textContent = "PILLS=" + pills.length + "\n" + pills.join("\n") +
+    "\nDUP=" + [...document.querySelectorAll("a")].some((a) => a.querySelectorAll(".bce-bcs").length > 1) + "\nDONE=true";
+}, 1500);
+</script></body></html>

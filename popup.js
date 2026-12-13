@@ -28,11 +28,12 @@ const DEFAULTS = {
   ccLaunch: true,
   runway: true,
   ghStatus: true,
+  bcStatus: true,
   telemetry: true,
   reactionEmojis: DEFAULT_EMOJIS,
   menuItems: DEFAULT_MENU_ITEMS,
 };
-const TOGGLES = ["timeLabels", "rtl", "fullWidth", "inlineReactions", "inlineMenus", "ccLaunch", "runway", "ghStatus", "telemetry"];
+const TOGGLES = ["timeLabels", "rtl", "fullWidth", "inlineReactions", "inlineMenus", "ccLaunch", "runway", "ghStatus", "bcStatus", "telemetry"];
 
 // setting_changed telemetry. Sent from HERE because the popup is the single
 // writer of settings — every open tab hears storage.onChanged, so capturing

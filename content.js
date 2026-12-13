@@ -63,6 +63,7 @@
     ccLaunch: true,
     runway: true, // suggested replies from the HQ runway (same launcher gate)
     ghStatus: true, // GitHub PR/issue state icons on github.com links (needs a token)
+    bcStatus: true, // column / done pill on Basecamp card and to-do links (asks HQ)
     telemetry: true,
     reactionEmojis: DEFAULT_EMOJIS,
     menuItems: DEFAULT_MENU_ITEMS,
@@ -2841,6 +2842,77 @@
     document.querySelectorAll(".bce-gh").forEach((n) => n.remove());
   }
 
+  // ---- Feature: Basecamp link status ------------------------------------
+  // A small pill at the start of every card / to-do link inside rendered
+  // content: the card's column right now (✓ when completed), or ✓ / ○ for a
+  // to-do. HQ (/api/bc-status) asks Basecamp live and keeps each answer 5 min;
+  // like the GitHub icons, nothing draws until the answer arrives.
+  const BC_LINK_RE = /^https:\/\/(?:app|3)\.basecamp\.com\/(\d+)\/buckets\/(\d+)\/(card_tables\/cards|todos)\/(\d+)/;
+  const BC_SCOPE = ".formatted_content,.trix-content,[data-behavior~='message_content'],.chat-line__body";
+  const bcCache = new Map(); // canonical url -> view | null | undefined, as ghCache
+  const bcPending = new Set();
+
+  function bcUrl(a) {
+    const m = a.href.match(BC_LINK_RE);
+    return m && `https://app.basecamp.com/${m[1]}/buckets/${m[2]}/${m[3]}/${m[4]}`;
+  }
+
+  // HQ answer -> what to draw. Pure, so it's unit-testable.
+  function bcView(s) {
+    if (!s) return null;
+    const card = s.kind === "card";
+    const state = s.status && s.status !== "active" ? "gone" : s.completed ? "done" : "open";
+    const text = state === "gone" ? s.status : card ? (state === "done" ? "✓ " : "") + s.column : state === "done" ? "✓" : "○";
+    const label = (card ? `Column: ${s.column}` : `To-do in ${s.list}: ${state === "done" ? "done" : "open"}`) + (state === "gone" ? ` · ${s.status}` : "");
+    return { key: state + "|" + text, state, text, label };
+  }
+
+
+  function bcBadge(a, v) {
+    const have = a.querySelector(":scope > .bce-bcs");
+    if (have && v && have.dataset.k === v.key) return;
+    if (have) have.remove();
+    if (!v) return;
+    const s = document.createElement("span");
+    s.className = "bce-bcs";
+    s.dataset.k = v.key;
+    s.dataset.state = v.state;
+    s.title = v.label;
+    s.textContent = v.text;
+    a.prepend(s);
+  }
+
+  function applyBcStatus(root = document) {
+    const links = root.nodeType === 1 && root.matches("a[href]") ? [root] : root.querySelectorAll("a[href*='/card_tables/cards/'],a[href*='/todos/']");
+    const want = [];
+    for (const a of links) {
+      if (!a.closest(BC_SCOPE) || a.closest(RTL_EDITABLE_SEL)) continue;
+      const url = bcUrl(a);
+      if (!url) continue;
+      if (bcCache.has(url)) { const v = bcCache.get(url); if (v !== undefined) bcBadge(a, v); }
+      else if (!bcPending.has(url)) { bcPending.add(url); want.push(url); }
+    }
+    if (want.length) bcFetch(want);
+  }
+
+  async function bcFetch(urls) {
+    const r = await hqSend({ type: "bcStatus", urls });
+    for (const u of urls) {
+      bcPending.delete(u);
+      bcCache.set(u, r && r.ok && u in r.statuses ? bcView(r.statuses[u]) : undefined);
+    }
+    if (settings.bcStatus) applyBcStatus();
+  }
+
+  function bcRefresh() {
+    bcCache.clear();
+    if (settings.bcStatus) applyBcStatus();
+  }
+
+  function removeBcStatus() {
+    document.querySelectorAll(".bce-bcs").forEach((n) => n.remove());
+  }
+
   // ---- Wiring -----------------------------------------------------------
 
   // Our own injected DOM. Never re-enhance it: decorating a badge or a lifted
@@ -2848,7 +2920,7 @@
   // sees, re-entering them is how a feedback loop starts. (`.bce-anchor` is
   // deliberately NOT here — that class sits on Basecamp's own bubble, whose
   // contents do need enhancing.)
-  const OURS_SEL = ".bce-ago,.bce-reactions,.bce-hoverbar,.bce-cc-btn,.bce-ccpop,.bce-rw,.bce-rw-slot,.bce-rwfab,.bce-rwpanel,.bce-gh";
+  const OURS_SEL = ".bce-ago,.bce-reactions,.bce-hoverbar,.bce-cc-btn,.bce-ccpop,.bce-rw,.bce-rw-slot,.bce-rwfab,.bce-rwpanel,.bce-gh,.bce-bcs";
 
   // Enhance a freshly added subtree, honoring current settings. Subtree-local
   // work only — see enhance() for the page-global part.
@@ -2863,6 +2935,7 @@
     if (settings.inlineReactions) applyInlineReactions(root); // standalone boost bars
     if (settings.inlineReactions || settings.inlineMenus) applyHoverBars(root); // records
     if (settings.ghStatus) applyGhStatus(root);
+    if (settings.bcStatus) applyBcStatus(root);
   }
 
   function enhance(root = document) {
@@ -2925,6 +2998,7 @@
     if (ccFlags.launcher && settings.ccLaunch) applyCcLaunchers(); else removeCcLaunchers();
     applyRunway(); // gates itself on rwOn()
     if (settings.ghStatus) applyGhStatus(); else removeGhStatus();
+    if (settings.bcStatus) applyBcStatus(); else removeBcStatus();
   }
 
   // Run as early as possible (document_start): the observer below catches most
@@ -3063,6 +3137,7 @@
   // Keep relative labels fresh (e.g. "1 minute ago" -> "2 minutes ago").
   // PR/issue states change while a Basecamp tab sits open for days
   ghTimer = setInterval(ghRefresh, GH_REFRESH_MS);
+  setInterval(bcRefresh, GH_REFRESH_MS); // HQ keeps answers as long (bc_status.TTL)
 
   const labelTimer = setInterval(() => { if (settings.timeLabels) decorateAllTimes(); }, 60 * 1000);
 })();

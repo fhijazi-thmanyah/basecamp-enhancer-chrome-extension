@@ -93,6 +93,14 @@ window.chrome = {
           7: N({ t: "Issue", state: "CLOSED", stateReason: "NOT_PLANNED" }), 8: N({ state: "MERGED", repository: { isArchived: true } }) };
         return { ok: true, statuses: Object.fromEntries(msg.urls.map((u) => [u, fx[u.split("/").pop()] || null])) };
       }
+      if (msg.type === "bcStatus") {
+        // one fixture per pill state (keyed by item id); HQ answers canonical app.basecamp.com URLs
+        const C = (o) => ({ kind: "card", completed: false, status: "active", title: "fixture", column: "تحت التطوير", ...o });
+        const T = (o) => ({ kind: "todo", completed: false, status: "active", title: "fixture", list: "المهام", ...o });
+        const fx = { 11: C(), 12: C({ column: "Ready for QA" }), 13: C({ completed: true, column: "تم" }), 14: C({ status: "trashed" }),
+          21: T(), 22: T({ completed: true }) };
+        return { ok: true, statuses: Object.fromEntries(msg.urls.map((u) => [u, fx[u.split("/").pop()] || null])) };
+      }
       if (msg.type === "hqDraft") {
         // HQ's worker "parks" a draft for this thread a moment later
         setTimeout(() => drafts.push({ file: "d.md", kind: "comment", target: "https://app.basecamp.com/4149173/buckets/1/messages/222", project: null, age: "0m", body: "مسودة جديدة", html: "<p>مسودة جديدة</p>" }), 1000);

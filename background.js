@@ -115,6 +115,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
 const HANDLERS = {
   // GitHub PR/issue states for a batch of canonical URLs ({ok, statuses:{url: node|null}})
   ghStatus,
+  // Basecamp card column / to-do state for a batch of URLs ({ok, statuses:{url: state|null}})
+  bcStatus: (msg) => hqCall("/api/bc-status", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ urls: msg.urls }),
+  }),
   // Launch a Claude Code worker: HQ spawns `claude` in a fresh hq-* tmux
   // session and returns {ok, session, title, workdir} synchronously.
   hqSpawn: (msg) => hqCall("/api/workers/action", {

@@ -846,6 +846,19 @@ a.bce-rw__sess:hover { background: rgba(0, 0, 0, 0.07); }
 .bce-dark .bce-gh[data-state="closed"] { color: #f85149; }
 .bce-dark .bce-gh__arch { color: #d29922; }
 
+/* Basecamp link status (content.js applyBcStatus): the card's column or a
+   to-do's done/open, a quiet gray pill so it never reads as a Basecamp label. */
+.bce-bcs {
+  display: inline-block; margin-inline-end: 4px; padding: 0 6px;
+  border-radius: 9px; font-size: 11px; line-height: 16px; vertical-align: 1px;
+  background: #eef0f2; color: #59636e; text-decoration: none; white-space: nowrap;
+}
+.bce-bcs[data-state="done"] { background: #dafbe1; color: #1a7f37; }
+.bce-bcs[data-state="gone"] { background: #f6f8fa; color: #8c959f; text-decoration: line-through; }
+.bce-dark .bce-bcs { background: #2d333b; color: #9198a1; }
+.bce-dark .bce-bcs[data-state="done"] { background: #1b3a26; color: #3fb950; }
+.bce-dark .bce-bcs[data-state="gone"] { background: #22272e; color: #6e7681; }
+
 /* v1.27.0: the suggestion lives in Basecamp's own composer. .bce-rw--bar is the
    slim strip above it (Revise / Reset / Reject); .bce-rw--row is a panel entry,
    a plain link to the thread whose composer holds the draft. */
