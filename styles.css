@@ -845,6 +845,21 @@ a.bce-rw__sess:hover { background: rgba(0, 0, 0, 0.07); }
 .bce-dark .bce-gh[data-state="merged"] { color: #a371f7; }
 .bce-dark .bce-gh[data-state="closed"] { color: #f85149; }
 .bce-dark .bce-gh__arch { color: #d29922; }
+.bce-gh[data-state="loading"] {
+  width: 14px; height: 14px; border-radius: 50%;
+  background: linear-gradient(90deg, #eef0f2 25%, #dde1e5 50%, #eef0f2 75%) 0 0 / 200% 100%;
+  animation: bce-bcs-shimmer 1.1s linear infinite;
+}
+.bce-dark .bce-gh[data-state="loading"] { background-image: linear-gradient(90deg, #2d333b 25%, #3a414a 50%, #2d333b 75%); }
+.bce-gh[data-state="missing"], .bce-gh[data-state="failed"] {
+  justify-content: center; width: 14px; height: 14px; box-sizing: border-box;
+  font-size: 10px; line-height: 1; font-weight: 700;
+}
+.bce-gh[data-state="missing"] { border: 1.5px solid currentColor; border-radius: 50%; } /* same footprint as the octicons */
+.bce-gh[data-state="failed"], .bce-bcs[data-state="failed"] { color: #bc4c00; }
+.bce-dark .bce-gh[data-state="failed"], .bce-dark .bce-bcs[data-state="failed"] { color: #db6d28; }
+.bce-bcs[data-state="failed"] { background: #fff1e5; }
+.bce-dark .bce-bcs[data-state="failed"] { background: #3d2a1c; }
 
 /* Basecamp link status (content.js applyBcStatus): the card's column or a
    to-do's done/open, a quiet gray pill so it never reads as a Basecamp label. */

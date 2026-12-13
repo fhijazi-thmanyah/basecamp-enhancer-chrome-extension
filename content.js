@@ -2765,6 +2765,10 @@
   // canonical url -> view | null (answered: nothing to show) | undefined (lookup failed: keep what's drawn)
   const ghCache = new Map();
   const ghPending = new Set();
+  // drawn while a lookup runs, when it fails, and when GitHub says "not found / no access"
+  const GH_LOADING = { key: "loading", state: "loading", html: "", label: "Checking GitHub…" };
+  const GH_MISSING = { key: "missing", state: "missing", html: "?", label: "Not found on GitHub, or no access" };
+  let ghErr = "";
   let ghTimer = 0;
 
   function ghUrl(a) {
@@ -2804,7 +2808,7 @@
     s.dataset.k = v.key;
     s.dataset.state = v.state;
     s.title = v.label;
-    s.innerHTML = ghSvg(v.icon) + (v.archived ? `<span class="bce-gh__arch">${ghSvg("archive")}</span>` : "");
+    s.innerHTML = v.html !== undefined ? v.html : ghSvg(v.icon) + (v.archived ? `<span class="bce-gh__arch">${ghSvg("archive")}</span>` : "");
     a.prepend(s);
   }
 
@@ -2815,20 +2819,29 @@
       if (a.closest(RTL_EDITABLE_SEL)) continue; // never write into a composer/editor
       const url = ghUrl(a);
       if (!url) continue;
-      if (ghCache.has(url)) { const v = ghCache.get(url); if (v !== undefined) ghBadge(a, v); }
-      else if (!ghPending.has(url)) { ghPending.add(url); want.push(url); }
+      const have = a.querySelector(":scope > .bce-gh");
+      if (ghCache.has(url)) {
+        const v = ghCache.get(url);
+        // a failed lookup keeps a real icon already drawn (a refresh blip), else says it failed
+        if (v !== undefined) ghBadge(a, v);
+        else if (!have || have.dataset.state === "loading") ghBadge(a, { key: "failed", state: "failed", html: "⚠", label: `Couldn't load the GitHub status: ${ghErr}` });
+      } else {
+        if (!have) ghBadge(a, GH_LOADING); // first lookup only; a refresh keeps the drawn icon
+        if (!ghPending.has(url)) { ghPending.add(url); want.push(url); }
+      }
     }
     if (want.length) ghFetch(want);
   }
 
   async function ghFetch(urls) {
     const r = await hqSend({ type: "ghStatus", urls });
+    ghErr = (r && r.error) || "no answer";
     // a failed lookup (no token, network) is cached as `undefined` so the
     // observer doesn't re-ask on every flush, and a blip during the periodic
     // refresh doesn't strip icons already drawn; refresh/token change re-asks
     for (const u of urls) {
       ghPending.delete(u);
-      ghCache.set(u, r && r.ok ? ghView(r.statuses[u]) : undefined);
+      ghCache.set(u, r && r.ok ? ghView(r.statuses[u]) || GH_MISSING : undefined);
     }
     if (settings.ghStatus) applyGhStatus();
   }
@@ -2852,6 +2865,8 @@
   const bcCache = new Map(); // canonical url -> view | null | undefined, as ghCache
   const bcPending = new Set();
   const BC_LOADING = { key: "loading", state: "loading", text: "", label: "Checking the column…" };
+  const BC_MISSING = { key: "missing", state: "missing", text: "?", label: "Not found on Basecamp, or no access" };
+  let bcErr = "";
 
   function bcUrl(a) {
     const m = a.href.match(BC_LINK_RE);
@@ -2894,7 +2909,7 @@
       if (bcCache.has(url)) {
         const v = bcCache.get(url);
         if (v !== undefined) bcBadge(a, v);
-        else if (have && have.dataset.state === "loading") have.remove(); // lookup failed: no pill, never a stuck spinner
+        else if (!have || have.dataset.state === "loading") bcBadge(a, { key: "failed", state: "failed", text: "⚠", label: `Couldn't load the column: ${bcErr}` });
       } else {
         if (!have) bcBadge(a, BC_LOADING); // first lookup only; a refresh keeps the pill already drawn
         if (!bcPending.has(url)) { bcPending.add(url); want.push(url); }
@@ -2905,9 +2920,10 @@
 
   async function bcFetch(urls) {
     const r = await hqSend({ type: "bcStatus", urls });
+    bcErr = (r && r.error) || "Basecamp didn't answer in time";
     for (const u of urls) {
       bcPending.delete(u);
-      bcCache.set(u, r && r.ok && u in r.statuses ? bcView(r.statuses[u]) : undefined);
+      bcCache.set(u, r && r.ok && u in r.statuses ? bcView(r.statuses[u]) || BC_MISSING : undefined);
     }
     if (settings.bcStatus) applyBcStatus();
   }

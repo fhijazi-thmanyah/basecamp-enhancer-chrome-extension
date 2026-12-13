@@ -86,6 +86,8 @@ window.chrome = {
       window.__log.push(msg);
       if (msg.type === "hqRunway") return { ok: true, runway: drafts };
       if (msg.type === "ghStatus") {
+        await new Promise((r) => setTimeout(r, 1000)); // the loading dot must show meanwhile
+        if (location.search.includes("fail")) return { ok: false, error: "github.com unreachable" };
         // one fixture per state the GitHub-link-status icon can show (keyed by PR/issue number)
         const N = (n) => ({ __typename: n.t || "PullRequest", isDraft: false, stateReason: null, title: "fixture", repository: { isArchived: false }, ...n });
         const fx = { 1: N({ state: "OPEN" }), 2: N({ state: "OPEN", isDraft: true }), 3: N({ state: "MERGED" }), 4: N({ state: "CLOSED" }),
@@ -100,7 +102,8 @@ window.chrome = {
         const T = (o) => ({ kind: "todo", completed: false, status: "active", title: "fixture", list: "المهام", ...o });
         const fx = { 11: C(), 12: C({ column: "Ready for QA" }), 13: C({ completed: true, column: "تم" }), 14: C({ status: "trashed" }),
           21: T(), 22: T({ completed: true }) };
-        return { ok: true, statuses: Object.fromEntries(msg.urls.map((u) => [u, fx[u.split("/").pop()] || null])) };
+        // 98 = Basecamp timed out on that item: HQ leaves it out of the answer
+        return { ok: true, statuses: Object.fromEntries(msg.urls.filter((u) => !u.endsWith("/98")).map((u) => [u, fx[u.split("/").pop()] || null])) };
       }
       if (msg.type === "hqDraft") {
         // HQ's worker "parks" a draft for this thread a moment later

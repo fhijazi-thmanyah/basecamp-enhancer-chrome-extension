@@ -12,16 +12,18 @@
   <div><a href="https://github.com/acme/app/issues/7">https://github.com/acme/app/issues/7</a> not-planned issue</div>
   <div><a href="https://github.com/acme/old/pull/8">https://github.com/acme/old/pull/8</a> merged PR, archived repo</div>
   <div dir="rtl">رابط <a href="https://github.com/acme/app/pull/3">acme/app#3</a> داخل نص عربي</div>
-  <div><a href="https://github.com/acme/app/pull/99">https://github.com/acme/app/pull/99</a> no access → no icon</div>
+  <div><a href="https://github.com/acme/app/pull/99">https://github.com/acme/app/pull/99</a> no access → ? icon</div>
   <div><a href="https://github.com/acme/app/pulls">https://github.com/acme/app/pulls</a> list link → no icon</div>
 </div>
 <div contenteditable="true"><a href="https://github.com/acme/app/pull/1">in a composer → no icon</a></div>
 <pre id="out"></pre>
 <script>
+let loading = -1;
+setTimeout(() => { loading = document.querySelectorAll('.bce-gh[data-state="loading"]').length; }, 400);
 setTimeout(() => {
   const icons = [...document.querySelectorAll(".bce-gh")].map((s) => s.dataset.k + "|" + s.title.split(" — ")[0]);
   // a second sweep must not duplicate badges (idempotency)
-  document.getElementById("out").textContent = "ICONS=" + icons.length + "\n" + icons.join("\n") +
+  document.getElementById("out").textContent = "LOADING_FIRST=" + loading + " LOADING_AFTER=" + document.querySelectorAll('.bce-gh[data-state="loading"]').length + "\nICONS=" + icons.length + "\n" + icons.join("\n") +
     "\nDUP=" + [...document.querySelectorAll("a")].some((a) => a.querySelectorAll(".bce-gh").length > 1) + "\nDONE=true";
-}, 1500);
+}, 2500);
 </script></body></html>
