@@ -98,9 +98,12 @@ window.chrome = {
       if (msg.type === "bcStatus") {
         await new Promise((r) => setTimeout(r, 1000)); // HQ asks Basecamp live: the loading pill must show meanwhile
         // one fixture per pill state (keyed by item id); HQ answers canonical app.basecamp.com URLs
-        const C = (o) => ({ kind: "card", completed: false, status: "active", title: "fixture", column: "تحت التطوير", ...o });
-        const T = (o) => ({ kind: "todo", completed: false, status: "active", title: "fixture", list: "المهام", ...o });
-        const fx = { 11: C(), 12: C({ column: "Ready for QA" }), 13: C({ completed: true, column: "تم" }), 14: C({ status: "trashed" }),
+        const P = (name) => ({ name, avatar: "" }); // no avatar url: initials
+        const C = (o) => ({ kind: "card", completed: false, status: "active", title: "fixture", column: "تحت التطوير",
+          assignees: [P("هادي حفني"), P("Sara Ali")], creator: P("علي السعو"), board: "بداية الدورة 9", project: "فرقة البث",
+          due: "2026-12-01", created: "2026-12-01T10:00:00Z", updated: "2026-12-10T10:00:00Z", comments: 3, steps: [1, 4], ...o });
+        const T = (o) => ({ kind: "todo", completed: false, status: "active", title: "fixture", list: "المهام", assignees: [P("نعيم أشلحي")], creator: P("Omar"), ...o });
+        const fx = { 11: C(), 12: C({ column: "Ready for QA", assignees: [] }), 13: C({ completed: true, column: "تم" }), 14: C({ status: "trashed" }),
           21: T(), 22: T({ completed: true }) };
         // 98 = Basecamp timed out on that item: HQ leaves it out of the answer
         return { ok: true, statuses: Object.fromEntries(msg.urls.filter((u) => !u.endsWith("/98")).map((u) => [u, fx[u.split("/").pop()] || null])) };
@@ -138,7 +141,8 @@ window.chrome = {
     },
   },
   storage: {
-    sync: { get: (d, cb) => cb(typeof d === "object" ? d : {}), set: () => {} },
+    // ?allfields ticks every card-link field (tests/harness/bcstatus.html)
+    sync: { get: (d, cb) => cb(typeof d === "object" ? (location.search.includes("allfields") && d.bcFields ? { ...d, bcFields: d.bcFields.map((f) => ({ ...f, on: true })) } : d) : {}), set: () => {} },
     // a real store, so the panel's persisted state (bceRwUi) round-trips
     local: {
       get: (k, cb) => { const v = { bceCcFlags: { launcher: true, hqLink: true }, ccSessions: [], ...(typeof k === "object" && k), ...window.__local }; return cb ? cb(v) : Promise.resolve(v); },

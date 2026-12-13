@@ -18,6 +18,19 @@ const DEFAULT_MENU_ITEMS = [
   { key: "delete", label: "Delete", on: true },
   { key: "put in the trash", label: "Put in the trash", on: true },
 ];
+// Card / to-do fields the link pill can show; keep in sync with content.js
+const BC_FIELDS = [
+  { key: "status", label: "Status (column, or done / open)", on: true },
+  { key: "assignees", label: "Assigned to", on: true },
+  { key: "creator", label: "Created by", on: false },
+  { key: "board", label: "Board (to-dos: list)", on: false },
+  { key: "project", label: "Project", on: false },
+  { key: "due", label: "Due date", on: false },
+  { key: "created", label: "Created (age)", on: false },
+  { key: "updated", label: "Last updated (age)", on: false },
+  { key: "comments", label: "Comments", on: false },
+  { key: "steps", label: "Steps done", on: false },
+];
 const DEFAULTS = {
   timeLabels: true,
   rtl: true,
@@ -29,6 +42,7 @@ const DEFAULTS = {
   runway: true,
   ghStatus: true,
   bcStatus: true,
+  bcFields: BC_FIELDS,
   telemetry: true,
   reactionEmojis: DEFAULT_EMOJIS,
   menuItems: DEFAULT_MENU_ITEMS,
@@ -111,67 +125,70 @@ const emojiEditor = document.getElementById("emojiEditor");
 
 function showCount(n) { reactCount.textContent = n + " emoji"; }
 
-// --- inline-menu item editor: tick to show, drag to reorder ---
+// --- tick-to-show, drag-to-reorder lists (inline-menu items, card link fields) ---
+
+// One list in the popup bound to one sync-storage key of [{key, label, on}].
+function sortableList(ul, storageKey, defaults, resetBtn) {
+  function render(items) {
+    ul.textContent = "";
+    for (const it of items) {
+      const li = document.createElement("li");
+      li.draggable = true;
+      li.dataset.key = it.key;
+      const grip = document.createElement("span");
+      grip.className = "grip";
+      grip.textContent = "⠿";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = it.on !== false;
+      cb.addEventListener("change", save);
+      const lab = document.createElement("span");
+      lab.className = "label";
+      lab.textContent = it.label;
+      li.append(grip, cb, lab);
+      ul.appendChild(li);
+    }
+  }
+  function save() {
+    const items = [...ul.children].map((li) => ({
+      key: li.dataset.key,
+      label: li.querySelector(".label").textContent,
+      on: li.querySelector("input").checked,
+    }));
+    chrome.storage.sync.set({ [storageKey]: items });
+    tele(storageKey, items);
+  }
+  let dragEl = null;
+  ul.addEventListener("dragstart", (e) => {
+    dragEl = e.target.closest("li");
+    dragEl.classList.add("dragging");
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", dragEl.dataset.key); // required by some UAs
+  });
+  ul.addEventListener("dragover", (e) => {
+    e.preventDefault(); // allow drop
+    const over = e.target.closest("li");
+    if (!dragEl || !over || over === dragEl) return;
+    const r = over.getBoundingClientRect();
+    over.parentNode.insertBefore(dragEl, e.clientY < r.top + r.height / 2 ? over : over.nextSibling);
+  });
+  ul.addEventListener("dragend", () => {
+    if (!dragEl) return;
+    dragEl.classList.remove("dragging");
+    dragEl = null;
+    save();
+  });
+  resetBtn.addEventListener("click", () => {
+    render(defaults);
+    chrome.storage.sync.set({ [storageKey]: defaults });
+  });
+  return render;
+}
 
 const menuEditor = document.getElementById("menuEditor");
-const menuList = document.getElementById("menuList");
-
-function renderMenuItems(items) {
-  menuList.textContent = "";
-  for (const it of items) {
-    const li = document.createElement("li");
-    li.draggable = true;
-    li.dataset.key = it.key;
-    const grip = document.createElement("span");
-    grip.className = "grip";
-    grip.textContent = "⠿";
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.checked = it.on !== false;
-    cb.addEventListener("change", saveMenuItems);
-    const lab = document.createElement("span");
-    lab.className = "label";
-    lab.textContent = it.label;
-    li.append(grip, cb, lab);
-    menuList.appendChild(li);
-  }
-}
-
-function saveMenuItems() {
-  const items = [...menuList.children].map((li) => ({
-    key: li.dataset.key,
-    label: li.querySelector(".label").textContent,
-    on: li.querySelector("input").checked,
-  }));
-  chrome.storage.sync.set({ menuItems: items });
-  tele("menuItems", items);
-}
-
-let dragEl = null;
-menuList.addEventListener("dragstart", (e) => {
-  dragEl = e.target.closest("li");
-  dragEl.classList.add("dragging");
-  e.dataTransfer.effectAllowed = "move";
-  e.dataTransfer.setData("text/plain", dragEl.dataset.key); // required by some UAs
-});
-menuList.addEventListener("dragover", (e) => {
-  e.preventDefault(); // allow drop
-  const over = e.target.closest("li");
-  if (!dragEl || !over || over === dragEl) return;
-  const r = over.getBoundingClientRect();
-  over.parentNode.insertBefore(dragEl, e.clientY < r.top + r.height / 2 ? over : over.nextSibling);
-});
-menuList.addEventListener("dragend", () => {
-  if (!dragEl) return;
-  dragEl.classList.remove("dragging");
-  dragEl = null;
-  saveMenuItems();
-});
-
-document.getElementById("resetMenu").addEventListener("click", () => {
-  renderMenuItems(DEFAULT_MENU_ITEMS);
-  chrome.storage.sync.set({ menuItems: DEFAULT_MENU_ITEMS });
-});
+const renderMenuItems = sortableList(document.getElementById("menuList"), "menuItems", DEFAULT_MENU_ITEMS, document.getElementById("resetMenu"));
+const bcFieldsEditor = document.getElementById("bcFieldsEditor");
+const renderBcFields = sortableList(document.getElementById("bcFieldList"), "bcFields", BC_FIELDS, document.getElementById("resetBcFields"));
 
 // GitHub token: chrome.storage.LOCAL (a secret — not synced to other devices);
 // only background.js reads it. The summary says whether one is set, so a
@@ -205,6 +222,8 @@ chrome.storage.sync.get(DEFAULTS, (settings) => {
   renderMenuItems(settings.menuItems && settings.menuItems.length ? settings.menuItems : DEFAULT_MENU_ITEMS);
   menuEditor.classList.toggle("disabled", !settings.inlineMenus);
   ghEditor.classList.toggle("disabled", !settings.ghStatus);
+  renderBcFields(settings.bcFields && settings.bcFields.length ? settings.bcFields : BC_FIELDS);
+  bcFieldsEditor.classList.toggle("disabled", !settings.bcStatus);
 });
 
 
@@ -215,6 +234,7 @@ for (const key of TOGGLES) {
     if (key === "inlineReactions") emojiEditor.classList.toggle("disabled", !e.target.checked);
     if (key === "inlineMenus") menuEditor.classList.toggle("disabled", !e.target.checked);
     if (key === "ghStatus") ghEditor.classList.toggle("disabled", !e.target.checked);
+    if (key === "bcStatus") bcFieldsEditor.classList.toggle("disabled", !e.target.checked);
   });
 }
 

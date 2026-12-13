@@ -50,6 +50,19 @@
     { key: "delete", label: "Delete", on: true },
     { key: "put in the trash", label: "Put in the trash", on: true },
   ];
+  // Card / to-do fields the link pill can show; keep in sync with popup.js
+  const BC_FIELDS = [
+    { key: "status", label: "Status (column, or done / open)", on: true },
+    { key: "assignees", label: "Assigned to", on: true },
+    { key: "creator", label: "Created by", on: false },
+    { key: "board", label: "Board (to-dos: list)", on: false },
+    { key: "project", label: "Project", on: false },
+    { key: "due", label: "Due date", on: false },
+    { key: "created", label: "Created (age)", on: false },
+    { key: "updated", label: "Last updated (age)", on: false },
+    { key: "comments", label: "Comments", on: false },
+    { key: "steps", label: "Steps done", on: false },
+  ];
   const DEFAULTS = {
     timeLabels: true,
     rtl: true,
@@ -64,6 +77,7 @@
     runway: true, // suggested replies from the HQ runway (same launcher gate)
     ghStatus: true, // GitHub PR/issue state icons on github.com links (needs a token)
     bcStatus: true, // column / done pill on Basecamp card and to-do links (asks HQ)
+    bcFields: BC_FIELDS, // which of those card fields show, in order (popup: tick + drag)
     telemetry: true,
     reactionEmojis: DEFAULT_EMOJIS,
     menuItems: DEFAULT_MENU_ITEMS,
@@ -2856,16 +2870,19 @@
   }
 
   // ---- Feature: Basecamp link status ------------------------------------
-  // A small pill at the end of every card / to-do link inside rendered
-  // content: the card's column right now (✓ when completed), or ✓ / ○ for a
-  // to-do. HQ (/api/bc-status) asks Basecamp live and keeps each answer 5 min;
-  // like the GitHub icons, nothing draws until the answer arrives.
+  // At the end of every card / to-do link inside rendered content: the
+  // fields picked in the popup (settings.bcFields: ordered, tick to show;
+  // default status + assignees). Status = the card's column right now (✓ when
+  // completed), or ✓ / ○ for a to-do. HQ (/api/bc-status) asks Basecamp live
+  // and keeps each answer 5 min. A shimmering pill shows while it loads, ? =
+  // not found / no access, ⚠ = the lookup failed.
   const BC_LINK_RE = /^https:\/\/(?:app|3)\.basecamp\.com\/(\d+)\/buckets\/(\d+)\/(card_tables\/cards|todos)\/(\d+)/;
   const BC_SCOPE = ".formatted_content,.trix-content,[data-behavior~='message_content'],.chat-line__body";
-  const bcCache = new Map(); // canonical url -> view | null | undefined, as ghCache
+  const bcCache = new Map(); // canonical url -> HQ state | null (not found / no access) | undefined (lookup failed)
   const bcPending = new Set();
-  const BC_LOADING = { key: "loading", state: "loading", text: "", label: "Checking the column…" };
-  const BC_MISSING = { key: "missing", state: "missing", text: "?", label: "Not found on Basecamp, or no access" };
+  const bcOne = (key, state, text, label) => ({ key, state, label, parts: [{ k: "status", state, text }] });
+  const BC_LOADING = bcOne("loading", "loading", "", "Checking the card…");
+  const BC_MISSING = bcOne("missing", "missing", "?", "Not found on Basecamp, or no access");
   let bcErr = "";
 
   function bcUrl(a) {
@@ -2873,33 +2890,78 @@
     return m && `https://app.basecamp.com/${m[1]}/buckets/${m[2]}/${m[3]}/${m[4]}`;
   }
 
-  // HQ answer -> what to draw. Pure, so it's unit-testable.
-  function bcView(s) {
+  const bcEpoch = (iso) => (iso ? Date.parse(iso) / 1000 : 0);
+  const bcDay = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
+  // HQ state + the enabled field keys (in order) -> what to draw. Pure, so it's unit-testable.
+  function bcView(s, fields) {
     if (!s) return null;
     const card = s.kind === "card";
     const state = s.status === "trashed" ? "gone" : s.completed ? "done" : "open";
-    const text = state === "gone" ? s.status : card ? (state === "done" ? "✓ " : "") + s.column : state === "done" ? "✓" : "○";
-    const label = (card ? `Column: ${s.column}` : `To-do in ${s.list}: ${state === "done" ? "done" : "open"}`) + (s.status && s.status !== "active" ? ` · ${s.status}` : "");
-    return { key: state + "|" + text, state, text, label };
+    const people = (ps) => (ps || []).filter(Boolean);
+    const overdue = s.due && !s.completed && s.due < new Date().toISOString().slice(0, 10);
+    const make = {
+      status: () => ({ state, text: state === "gone" ? s.status : card ? (state === "done" ? "✓ " : "") + s.column : state === "done" ? "✓" : "○" }),
+      assignees: () => people(s.assignees).length && { people: people(s.assignees) },
+      creator: () => s.creator && { people: [s.creator], text: "by" },
+      board: () => (card ? s.board : s.list) && { text: card ? s.board : s.list },
+      project: () => s.project && { text: s.project },
+      due: () => s.due && { text: "due " + bcDay(s.due), warn: !!overdue },
+      created: () => s.created && { text: "created " + rwAge(bcEpoch(s.created)) },
+      updated: () => s.updated && { text: "updated " + rwAge(bcEpoch(s.updated)) },
+      comments: () => s.comments > 0 && { text: "💬 " + s.comments },
+      steps: () => s.steps && s.steps[1] > 0 && { text: `☑ ${s.steps[0]}/${s.steps[1]}` },
+    };
+    const parts = fields.filter((k) => make[k]).map((k) => { const p = make[k](); return p && { k, ...p }; }).filter(Boolean);
+    const names = (ps) => people(ps).map((p) => p.name).join(", ");
+    const label = [
+      card ? `Column: ${s.column}` : `To-do in ${s.list}: ${state === "done" ? "done" : "open"}`,
+      s.status && s.status !== "active" ? s.status : "",
+      people(s.assignees).length ? "Assigned: " + names(s.assignees) : "Unassigned",
+      s.creator ? "Created by " + s.creator.name : "",
+      card && s.board ? "Board: " + s.board : "",
+      s.project ? "Project: " + s.project : "",
+      s.due ? "Due " + bcDay(s.due) + (overdue ? " (overdue)" : "") : "",
+    ].filter(Boolean).join("\n");
+    return { key: state + JSON.stringify(parts), state, label, parts };
   }
 
+  function bcAv(p) {
+    const av = ccEl("span", "bce-bcs__av", p.name.split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("‌"));
+    av.title = p.name;
+    if (p.avatar) {
+      const img = ccEl("img");
+      img.alt = "";
+      img.addEventListener("error", () => img.remove());
+      img.src = p.avatar;
+      av.append(img);
+    }
+    return av;
+  }
 
   function bcBadge(a, v) {
     const have = a.querySelector(":scope > .bce-bcs");
     if (have && v && have.dataset.k === v.key) return;
     if (have) have.remove();
-    if (!v) return;
-    const s = document.createElement("span");
-    s.className = "bce-bcs";
+    if (!v || !v.parts.length) return;
+    const s = ccEl("span", "bce-bcs");
     s.dataset.k = v.key;
     s.dataset.state = v.state;
     s.title = v.label;
-    s.textContent = v.text;
+    for (const p of v.parts) {
+      if (p.k === "status") { const pill = ccEl("span", "bce-bcs__pill", p.text); pill.dataset.state = p.state; s.append(pill); continue; }
+      const part = ccEl("span", "bce-bcs__part" + (p.warn ? " bce-bcs__part--warn" : ""));
+      part.dataset.k = p.k;
+      if (p.text) part.append(p.text);
+      for (const person of p.people || []) part.append(bcAv(person));
+      s.append(part);
+    }
     a.append(s); // after the title, like Jira/Linear status badges
   }
 
   function applyBcStatus(root = document) {
     const links = root.nodeType === 1 && root.matches("a[href]") ? [root] : root.querySelectorAll("a[href*='/card_tables/cards/'],a[href*='/todos/']");
+    const fields = (settings.bcFields || BC_FIELDS).filter((f) => f.on).map((f) => f.key);
     const want = [];
     for (const a of links) {
       if (!a.closest(BC_SCOPE) || a.closest(RTL_EDITABLE_SEL)) continue;
@@ -2907,11 +2969,11 @@
       if (!url) continue;
       const have = a.querySelector(":scope > .bce-bcs");
       if (bcCache.has(url)) {
-        const v = bcCache.get(url);
-        if (v !== undefined) bcBadge(a, v);
-        else if (!have || have.dataset.state === "loading") bcBadge(a, { key: "failed", state: "failed", text: "⚠", label: `Couldn't load the column: ${bcErr}` });
+        const s = bcCache.get(url);
+        if (s !== undefined) bcBadge(a, s === null ? BC_MISSING : bcView(s, fields));
+        else if (!have || have.dataset.state === "loading") bcBadge(a, bcOne("failed", "failed", "⚠", `Couldn't load the card: ${bcErr}`));
       } else {
-        if (!have) bcBadge(a, BC_LOADING); // first lookup only; a refresh keeps the pill already drawn
+        if (!have) bcBadge(a, BC_LOADING); // first lookup only; a refresh keeps what's drawn
         if (!bcPending.has(url)) { bcPending.add(url); want.push(url); }
       }
     }
@@ -2923,7 +2985,7 @@
     bcErr = (r && r.error) || "Basecamp didn't answer in time";
     for (const u of urls) {
       bcPending.delete(u);
-      bcCache.set(u, r && r.ok && u in r.statuses ? bcView(r.statuses[u]) || BC_MISSING : undefined);
+      bcCache.set(u, r && r.ok && u in r.statuses ? (r.statuses[u] && r.statuses[u].kind ? r.statuses[u] : null) : undefined);
     }
     if (settings.bcStatus) applyBcStatus();
   }

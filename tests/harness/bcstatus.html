@@ -18,10 +18,10 @@
 <pre id="out"></pre>
 <script>
 let loading = -1;
-setTimeout(() => { loading = document.querySelectorAll('.bce-bcs[data-state="loading"]').length; }, 400);
+setTimeout(() => { loading = document.querySelectorAll('.bce-bcs__pill[data-state="loading"]').length; }, 400);
 setTimeout(() => {
-  const pills = [...document.querySelectorAll(".bce-bcs")].map((s) => s.dataset.state + "|" + s.textContent + "|" + s.title);
-  document.getElementById("out").textContent = "LOADING_FIRST=" + loading + " LOADING_AFTER=" + document.querySelectorAll('.bce-bcs[data-state="loading"]').length + "\nPILLS=" + pills.length + "\n" + pills.join("\n") +
+  const pills = [...document.querySelectorAll(".bce-bcs")].map((s) => s.dataset.state + "|" + [...s.children].map((c) => c.dataset.k || "status").join(",") + "|" + s.textContent);
+  document.getElementById("out").textContent = "LOADING_FIRST=" + loading + " LOADING_AFTER=" + document.querySelectorAll('.bce-bcs__pill[data-state="loading"]').length + "\nPILLS=" + pills.length + "\n" + pills.join("\n") +
     "\nDUP=" + [...document.querySelectorAll("a")].some((a) => a.querySelectorAll(".bce-bcs").length > 1) + "\nDONE=true";
 }, 2500);
 </script></body></html>
