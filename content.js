@@ -2851,6 +2851,7 @@
   const BC_SCOPE = ".formatted_content,.trix-content,[data-behavior~='message_content'],.chat-line__body";
   const bcCache = new Map(); // canonical url -> view | null | undefined, as ghCache
   const bcPending = new Set();
+  const BC_LOADING = { key: "loading", state: "loading", text: "", label: "Checking the column…" };
 
   function bcUrl(a) {
     const m = a.href.match(BC_LINK_RE);
@@ -2889,8 +2890,15 @@
       if (!a.closest(BC_SCOPE) || a.closest(RTL_EDITABLE_SEL)) continue;
       const url = bcUrl(a);
       if (!url) continue;
-      if (bcCache.has(url)) { const v = bcCache.get(url); if (v !== undefined) bcBadge(a, v); }
-      else if (!bcPending.has(url)) { bcPending.add(url); want.push(url); }
+      const have = a.querySelector(":scope > .bce-bcs");
+      if (bcCache.has(url)) {
+        const v = bcCache.get(url);
+        if (v !== undefined) bcBadge(a, v);
+        else if (have && have.dataset.state === "loading") have.remove(); // lookup failed: no pill, never a stuck spinner
+      } else {
+        if (!have) bcBadge(a, BC_LOADING); // first lookup only; a refresh keeps the pill already drawn
+        if (!bcPending.has(url)) { bcPending.add(url); want.push(url); }
+      }
     }
     if (want.length) bcFetch(want);
   }

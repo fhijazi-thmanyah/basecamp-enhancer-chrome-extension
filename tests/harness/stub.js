@@ -94,6 +94,7 @@ window.chrome = {
         return { ok: true, statuses: Object.fromEntries(msg.urls.map((u) => [u, fx[u.split("/").pop()] || null])) };
       }
       if (msg.type === "bcStatus") {
+        await new Promise((r) => setTimeout(r, 1000)); // HQ asks Basecamp live: the loading pill must show meanwhile
         // one fixture per pill state (keyed by item id); HQ answers canonical app.basecamp.com URLs
         const C = (o) => ({ kind: "card", completed: false, status: "active", title: "fixture", column: "تحت التطوير", ...o });
         const T = (o) => ({ kind: "todo", completed: false, status: "active", title: "fixture", list: "المهام", ...o });

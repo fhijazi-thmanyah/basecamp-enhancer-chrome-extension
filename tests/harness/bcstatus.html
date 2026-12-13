@@ -16,9 +16,11 @@
 <div contenteditable="true"><a href="https://app.basecamp.com/4149173/buckets/1/card_tables/cards/11">in a composer → no pill</a></div>
 <pre id="out"></pre>
 <script>
+let loading = -1;
+setTimeout(() => { loading = document.querySelectorAll('.bce-bcs[data-state="loading"]').length; }, 400);
 setTimeout(() => {
   const pills = [...document.querySelectorAll(".bce-bcs")].map((s) => s.dataset.state + "|" + s.textContent + "|" + s.title);
-  document.getElementById("out").textContent = "PILLS=" + pills.length + "\n" + pills.join("\n") +
+  document.getElementById("out").textContent = "LOADING_FIRST=" + loading + " LOADING_AFTER=" + document.querySelectorAll('.bce-bcs[data-state="loading"]').length + "\nPILLS=" + pills.length + "\n" + pills.join("\n") +
     "\nDUP=" + [...document.querySelectorAll("a")].some((a) => a.querySelectorAll(".bce-bcs").length > 1) + "\nDONE=true";
-}, 1500);
+}, 2500);
 </script></body></html>
