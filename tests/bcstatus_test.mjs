@@ -32,6 +32,7 @@ eq("open card", C.bcView(card()), { key: "open|تحت التطوير", state: "o
 eq("completed card", C.bcView(card({ completed: true, column: "Done" })).text, "✓ Done");
 eq("trashed card", C.bcView(card({ status: "trashed" })), { key: "gone|trashed", state: "gone", text: "trashed", label: "Column: تحت التطوير · trashed" });
 const todo = (o) => ({ kind: "todo", completed: false, status: "active", list: "L", ...o });
+eq("archived done card keeps its column", C.bcView(card({ completed: true, column: "Done", status: "archived" })), { key: "done|✓ Done", state: "done", text: "✓ Done", label: "Column: Done · archived" });
 eq("open todo", C.bcView(todo()).text, "○");
 eq("done todo", C.bcView(todo({ completed: true })), { key: "done|✓", state: "done", text: "✓", label: "To-do in L: done" });
 eq("gone / no access", C.bcView(null), null);

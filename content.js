@@ -2861,9 +2861,9 @@
   function bcView(s) {
     if (!s) return null;
     const card = s.kind === "card";
-    const state = s.status && s.status !== "active" ? "gone" : s.completed ? "done" : "open";
+    const state = s.status === "trashed" ? "gone" : s.completed ? "done" : "open";
     const text = state === "gone" ? s.status : card ? (state === "done" ? "✓ " : "") + s.column : state === "done" ? "✓" : "○";
-    const label = (card ? `Column: ${s.column}` : `To-do in ${s.list}: ${state === "done" ? "done" : "open"}`) + (state === "gone" ? ` · ${s.status}` : "");
+    const label = (card ? `Column: ${s.column}` : `To-do in ${s.list}: ${state === "done" ? "done" : "open"}`) + (s.status && s.status !== "active" ? ` · ${s.status}` : "");
     return { key: state + "|" + text, state, text, label };
   }
 
