@@ -250,6 +250,19 @@ window.addEventListener("load", async () => {
   document.dispatchEvent(new Event("turbo:visit")); await wait(50);
   out("turboVisitCollapses", !q(".bce-rwpanel") && !q(".bce-rwfab").hidden);
   out("sortPersisted", window.__local.bceRwUi.sort === "active");
+  // v1.43.0: the open panel dims and blurs the page; a click outside it or Esc collapses it
+  out("noScrimWhenCollapsed", !q(".bce-rwscrim"));
+  q(".bce-rwfab").click(); await wait(50);
+  const scrim = q(".bce-rwscrim"), sc = scrim && getComputedStyle(scrim);
+  out("scrimCoversPage", !!scrim && sc.position === "fixed" && /blur/.test(sc.backdropFilter) && +sc.zIndex < +getComputedStyle(q(".bce-rwpanel")).zIndex
+    && scrim.getBoundingClientRect().width === document.documentElement.clientWidth && scrim.getBoundingClientRect().height === innerHeight);
+  q(".bce-rwpanel__q").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 })); await wait(50);
+  out("clickInsideKeepsOpen", !!q(".bce-rwpanel"));
+  scrim.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 })); await wait(50);
+  out("outsideClickCollapses", !q(".bce-rwpanel") && !q(".bce-rwscrim") && !q(".bce-rwfab").hidden && window.__local.bceRwUi.open === false);
+  q(".bce-rwfab").click(); await wait(50);
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await wait(50);
+  out("escCollapses", !q(".bce-rwpanel") && !q(".bce-rwscrim"));
   q(".bce-rwfab").click(); await wait(50);
 
   // move and resize (v1.35.0)

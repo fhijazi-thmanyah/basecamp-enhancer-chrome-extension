@@ -1553,6 +1553,7 @@
     applyRunway();
   }
   document.addEventListener("turbo:visit", () => rwSetOpen(false), true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && rwUi.open && !e.defaultPrevented) rwSetOpen(false); });
 
   // Panel move/resize (v1.35.0): pointer-capture handles on every edge and corner plus
   // a header drag. CSS `resize` only offers the bottom-right corner, and the panel sits
@@ -2627,7 +2628,7 @@
 
     // everywhere: the pill + panel
     let fab = document.querySelector(".bce-rwfab");
-    if (!rwDrafts.length && !rwError) { fab?.remove(); document.querySelector(".bce-rwpanel")?.remove(); return; }
+    if (!rwDrafts.length && !rwError) { fab?.remove(); document.querySelectorAll(".bce-rwpanel,.bce-rwscrim").forEach((n) => n.remove()); return; }
     if (!fab) {
       fab = ccEl("button", "bce-rwfab");
       fab.type = "button";
@@ -2640,7 +2641,12 @@
     fab.hidden = rwUi.open;
 
     let panel = document.querySelector(".bce-rwpanel");
-    if (!rwUi.open) { panel?.remove(); return; }
+    if (!rwUi.open) { panel?.remove(); document.querySelector(".bce-rwscrim")?.remove(); return; }
+    if (!document.querySelector(".bce-rwscrim")) {
+      const scrim = ccEl("div", "bce-rwscrim");
+      scrim.addEventListener("pointerdown", (e) => { e.preventDefault(); rwSetOpen(false); });
+      fab.before(scrim);
+    }
     if (!panel) {
       panel = ccEl("div", "bce-rwpanel");
       const top = ccEl("div", "bce-rwpanel__top");
@@ -2751,7 +2757,7 @@
     rwLoaded = false;
     clearInterval(rwFastTimer);
     rwFastTimer = null;
-    document.querySelectorAll(".bce-rw,.bce-rw-slot,.bce-rwfab,.bce-rwpanel").forEach((n) => n.remove());
+    document.querySelectorAll(".bce-rw,.bce-rw-slot,.bce-rwfab,.bce-rwpanel,.bce-rwscrim").forEach((n) => n.remove());
     document.querySelectorAll(".bce-rw-replyto").forEach((n) => n.classList.remove("bce-rw-replyto"));
     document.querySelectorAll(".bce-rw-filled").forEach((n) => n.classList.remove("bce-rw-filled"));
   }
@@ -3006,7 +3012,7 @@
   // sees, re-entering them is how a feedback loop starts. (`.bce-anchor` is
   // deliberately NOT here — that class sits on Basecamp's own bubble, whose
   // contents do need enhancing.)
-  const OURS_SEL = ".bce-ago,.bce-reactions,.bce-hoverbar,.bce-cc-btn,.bce-ccpop,.bce-rw,.bce-rw-slot,.bce-rwfab,.bce-rwpanel,.bce-gh,.bce-bcs";
+  const OURS_SEL = ".bce-ago,.bce-reactions,.bce-hoverbar,.bce-cc-btn,.bce-ccpop,.bce-rw,.bce-rw-slot,.bce-rwfab,.bce-rwpanel,.bce-rwscrim,.bce-gh,.bce-bcs";
 
   // Enhance a freshly added subtree, honoring current settings. Subtree-local
   // work only — see enhance() for the page-global part.

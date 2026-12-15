@@ -581,6 +581,20 @@ html[data-bce-font] body :not(code, pre, kbd, samp, code *, pre *) {
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
   cursor: pointer;
 }
+/* v1.43.0: the open panel sits over a dimmed, blurred page; a click on it closes the panel */
+.bce-rwscrim {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  background: rgba(15, 18, 22, 0.32);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  animation: bce-rw-fade 0.16s ease-out;
+}
+.bce-rwscrim ~ .bce-rwpanel { animation: bce-rw-pop 0.16s ease-out; }
+@keyframes bce-rw-fade { from { opacity: 0; } }
+@keyframes bce-rw-pop { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .bce-rwscrim, .bce-rwscrim ~ .bce-rwpanel { animation: none; } }
 .bce-rwpanel {
   position: fixed;
   left: 16px;
