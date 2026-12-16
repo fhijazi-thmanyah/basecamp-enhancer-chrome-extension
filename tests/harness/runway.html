@@ -46,6 +46,7 @@ window.addEventListener("load", async () => {
   // v1.44.0: the bar shows the draft's details in a strip under its head
   const meta = q("main .bce-rw > .bce-rw__meta");
   out("barHasMeta", !!meta && meta.previousElementSibling?.classList.contains("bce-rw__head"));
+  if (location.hash === "#rich") out("barGist", q("main .bce-rw .bce-rw__gist")?.textContent.includes("CH02 has been dark") && q("main .bce-rw .bce-rw__gist").dir === "ltr");
   if (location.hash === "#rich") out("barMetaRich", ["Ask", "By", "To", "Due", "Waiting", "Where"].every((l) => [...meta.querySelectorAll(".bce-rw__ml")].some((x) => x.textContent === l))
     && meta.querySelector(".bce-rw__prio")?.dataset.level === "P1" && meta.textContent.includes("مخيم الكشافة · فرقة البث · البث") && !!meta.querySelector('[data-f="tag:urgent"]'));
   out("replytoMarked", q("#__recording_333").classList.contains("bce-rw-replyto"));

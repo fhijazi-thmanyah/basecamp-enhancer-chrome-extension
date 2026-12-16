@@ -2360,6 +2360,7 @@
     item("", c.chips);
     const ages = c.times.filter((t) => t.textContent).map((t) => { const x = ccEl("span", "bce-rw__mt", t.dataset.col + " " + t.textContent); x.title = t.title; return x; });
     item("", ...ages);
+    if (d.summary) { const g = ccEl("div", "bce-rw__gist", d.summary); g.dir = "ltr"; m.append(g); }
     const hist = rwHistoryLink(d);
     if (hist) item("", hist);
     return m;
@@ -2383,6 +2384,12 @@
       const ask = ccEl("div", "bce-rw__ask", "Ask: " + d.ask);
       ask.dir = /^[^A-Za-z\u0600-\u06FF]*[\u0600-\u06FF]/.test(d.body) ? "rtl" : "ltr";
       a.append(ask);
+    }
+    if (d.summary) {
+      // for Faris only: the gist of the thread, never part of the message
+      const g = ccEl("div", "bce-rw__gist", d.summary);
+      g.dir = "ltr";
+      a.append(g);
     }
     // ↻ and its status sit on the title line, so a row is never taller than its labels
     const tools = ccEl("div", "bce-rw__tools");

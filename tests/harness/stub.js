@@ -70,7 +70,8 @@ if (location.pathname.includes("/messages/224")) {
 if (location.pathname.includes("/messages/222") && location.hash === "#rich") Object.assign(drafts[0], {
   by: [who(5, "عمار الطحان")], to: [who(5, "عمار الطحان"), who(9, "هادي حفني")], ask: "confirm the alert threshold", due: day(-1),
   priority: { level: "P1", reason: "manager", source: "rules" }, waiting_days: 3.2, nudges: 2, squad: "البث", topic: "Pixop alerts",
-  labels: { board: "مخيم الكشافة", project: "فرقة البث" }, tags: ["urgent"] });
+  labels: { board: "مخيم الكشافة", project: "فرقة البث" }, tags: ["urgent"],
+  summary: "CH02 has been dark for 3 days. The draft asks Abdulhadi to confirm the pager reaches him." });
 if (location.pathname.includes("/messages/225")) drafts.forEach((d, i) => Object.assign(d, {
   by: [who(100 + (i % 15), PEOPLE[i % 15])], to: [who(100 + (i % 15), PEOPLE[i % 15]), who(200 + (i % 4), PEOPLE[(i + 3) % 15])],
   priority: { level: ["P1", "P2", "P3"][i % 3], reason: "r", source: i % 2 ? "claude" : "rules" }, ...(i % 4 ? {} : { due: day(i - 8), ask: "ask " + i }),
