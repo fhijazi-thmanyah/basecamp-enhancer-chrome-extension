@@ -1855,6 +1855,8 @@
       const v = bar.querySelector(".bce-rw-ver");
       if (v) v.textContent = rwVerText(d);
       bar.querySelector(".bce-rw__status")?.replaceWith(rwStatus(d));
+      const m = bar.querySelector(":scope > .bce-rw__meta");
+      if (m && m.dataset.sig !== rwRowSig(d)) m.replaceWith(rwMeta(d));
       return rwOffer(bar, d, inBox ? s : null);
     }
     if (!bar) { bar = ccEl("div", "bce-rw bce-rw--bar"); slot.append(bar); }
@@ -1982,7 +1984,7 @@
       applyRunway();
     });
     acts.append(reject);
-    bar.append(head, acts, msg);
+    bar.append(head, rwMeta(d), acts, msg);
     rwOffer(bar, d, inBox ? s : null);
   }
 
@@ -2254,30 +2256,9 @@
   const rwRowSig = (d) => JSON.stringify([rwName(d), d.body, d.labels, d.tags, rwUi.filters, d.version, !!d.suggested, d.revising, d.thread, d.session, d.session_state, d.session_url,
     d.by, d.to, d.priority, d.ask, d.due, d.waiting_days == null ? null : Math.floor(d.waiting_days), d.nudges, d.squad, d.topic,
     Object.values(RW_TIMES).map((f) => rwAge(f(d)))]);
-  function rwRow(d) {
-    const row = ccEl("div", "bce-rw bce-rw--row");
-    row.dataset.file = d.file;
-    row.dataset.sig = rwRowSig(d);
-    const a = ccEl("a", "bce-rw__link");
-    a.href = rwReplyHref(rwUrl(d) || d.url || "#");
-    a.dir = "auto";
-    a.addEventListener("click", () => rwSetOpen(false));
-    const head = ccEl("div", "bce-rw__head");
-    const t = d.thread || {};
-    head.append(ccEl("span", "bce-rw__tag", (d.kind === "chat" ? "chat · " : "") + rwName(d)), ccEl("span", "bce-rw__age",
-      [t.last_by ? `(${t.last_by})` : "", t.new_lines ? `${t.new_lines} new` : ""].filter(Boolean).join(" · ")));
-    a.append(head, ccEl("div", "bce-rw__preview", d.body.slice(0, 160)));
-    if (d.ask) {
-      // aligned like the preview it belongs to: the body's direction, not the "Ask:" label's
-      const ask = ccEl("div", "bce-rw__ask", "Ask: " + d.ask);
-      ask.dir = /^[^A-Za-z\u0600-\u06FF]*[\u0600-\u06FF]/.test(d.body) ? "rtl" : "ltr";
-      a.append(ask);
-    }
-    // ↻ and its status sit on the title line, so a row is never taller than its labels
-    const tools = ccEl("div", "bce-rw__tools");
-    tools.append(rwRefreshButton(d), rwStatus(d));
-    const hist = rwHistoryLink(d);
-    if (hist) tools.prepend(hist);
+  // A draft's detail cells (v1.44.0): the panel row puts them in table columns, the
+  // in-page bar above the composer shows them as a labelled strip (rwMeta).
+  function rwCells(d) {
     const chips = ccEl("div", "bce-rw__cell bce-rw__chips bce-rw__labels");
     // board and project already have their own column
     // board/project/squad, by and to have their own columns; topic is a muted tag, not a label
@@ -2302,8 +2283,6 @@
     add.type = "button";
     add.addEventListener("click", (e) => { e.stopPropagation(); rwTagInput(d, add); });
     chips.append(add);
-    const title = ccEl("div", "bce-rw__cell bce-rw__titleline");
-    title.append(a, tools);
     // the whole cell opens the session (v1.36.0): its Remote Control page when HQ has
     // one, else HQ's own view of it (a relative path, on our HQ base); none = no link
     const link = d.session && d.session_url ? (d.session_url_kind === "remote" ? d.session_url : hqUrl(d.session_url)) : "";
@@ -2327,9 +2306,6 @@
       c.title = rwStamp(f(d));
       return c;
     });
-    const ver = ccEl("div", "bce-rw__cell");
-    ver.dataset.col = "version";
-    ver.append(rwVerButton(d, row, null, true));
     // By: avatar + first name; To: up to two avatars + "+N" (v1.37.0)
     const byCell = ccEl("div", "bce-rw__cell bce-rw__bycell");
     const b0 = d.by?.[0];
@@ -2356,6 +2332,69 @@
       wait.title = `asked ${n < 1 ? "today" : n === 1 ? "1 day ago" : n + " days ago"}` + (d.nudges > 0 ? `, followed up ${d.nudges === 1 ? "once" : d.nudges + " times"}` : "");
     }
     for (const [el, k] of [[where, "board"], [chips, "labels"], [byCell, "by"], [toCell, "to"], [prio, "prio"], [due, "due"], [wait, "wait"], [sess, "session"]]) el.dataset.col = k;
+    return { where, chips, byCell, toCell, prio, due, wait, sess, times };
+  }
+
+  // The bar's detail strip (v1.44.0): everything the panel row shows, labelled, in one wrapping line.
+  function rwMeta(d) {
+    const c = rwCells(d), m = ccEl("div", "bce-rw__meta");
+    m.dataset.sig = rwRowSig(d);
+    const item = (label, ...kids) => {
+      kids = kids.filter((k) => k && (typeof k === "string" ? k : k.textContent || k.childElementCount));
+      if (!kids.length) return;
+      const it = ccEl("span", "bce-rw__mi");
+      if (label) it.append(ccEl("span", "bce-rw__ml", label));
+      it.append(...kids);
+      m.append(it);
+    };
+    const people = (ps) => (ps || []).map((p) => { const x = ccEl("span", "bce-rw__person"); x.append(rwAvatar(p.name), p.name); return x; });
+    item("", c.prio.childElementCount ? c.prio : null);
+    if (d.ask) { const a = ccEl("span", "bce-rw__mask", d.ask); a.dir = "auto"; item("Ask", a); }
+    item("By", ...people(d.by));
+    item("To", ...people(d.to));
+    item("Due", c.due);
+    item("Waiting", c.wait);
+    const where = [d.labels?.board, d.labels?.project, d.squad].filter(Boolean).join(" · ");
+    if (where) { const w = ccEl("span", "", where); w.dir = "auto"; item("Where", w); }
+    if (d.session) item("Session", c.sess, d.session);
+    item("", c.chips);
+    const ages = c.times.filter((t) => t.textContent).map((t) => { const x = ccEl("span", "bce-rw__mt", t.dataset.col + " " + t.textContent); x.title = t.title; return x; });
+    item("", ...ages);
+    const hist = rwHistoryLink(d);
+    if (hist) item("", hist);
+    return m;
+  }
+
+  function rwRow(d) {
+    const row = ccEl("div", "bce-rw bce-rw--row");
+    row.dataset.file = d.file;
+    row.dataset.sig = rwRowSig(d);
+    const a = ccEl("a", "bce-rw__link");
+    a.href = rwReplyHref(rwUrl(d) || d.url || "#");
+    a.dir = "auto";
+    a.addEventListener("click", () => rwSetOpen(false));
+    const head = ccEl("div", "bce-rw__head");
+    const t = d.thread || {};
+    head.append(ccEl("span", "bce-rw__tag", (d.kind === "chat" ? "chat · " : "") + rwName(d)), ccEl("span", "bce-rw__age",
+      [t.last_by ? `(${t.last_by})` : "", t.new_lines ? `${t.new_lines} new` : ""].filter(Boolean).join(" · ")));
+    a.append(head, ccEl("div", "bce-rw__preview", d.body.slice(0, 160)));
+    if (d.ask) {
+      // aligned like the preview it belongs to: the body's direction, not the "Ask:" label's
+      const ask = ccEl("div", "bce-rw__ask", "Ask: " + d.ask);
+      ask.dir = /^[^A-Za-z\u0600-\u06FF]*[\u0600-\u06FF]/.test(d.body) ? "rtl" : "ltr";
+      a.append(ask);
+    }
+    // ↻ and its status sit on the title line, so a row is never taller than its labels
+    const tools = ccEl("div", "bce-rw__tools");
+    tools.append(rwRefreshButton(d), rwStatus(d));
+    const hist = rwHistoryLink(d);
+    if (hist) tools.prepend(hist);
+    const { where, chips, byCell, toCell, prio, due, wait, sess, times } = rwCells(d);
+    const title = ccEl("div", "bce-rw__cell bce-rw__titleline");
+    title.append(a, tools);
+    const ver = ccEl("div", "bce-rw__cell");
+    ver.dataset.col = "version";
+    ver.append(rwVerButton(d, row, null, true));
     row.append(title, where, chips, byCell, toCell, prio, due, wait, sess, ...times, ver);
     return row;
   }

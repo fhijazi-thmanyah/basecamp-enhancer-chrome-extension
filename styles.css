@@ -690,14 +690,14 @@ html[data-bce-font] body :not(code, pre, kbd, samp, code *, pre *) {
 /* v1.37.0: column widths are variables on the list; a narrow panel sets a column to 0 and
    hides its cells (data-col), Thr, then New, Labels, By, To, then Session and Due, before the
    title gets squeezed. Every cell has a fixed track, so a hidden one never shifts the rest. */
-.bce-rwpanel__list { --c-board: 80px; --c-labels: 150px; --c-by: 70px; --c-to: 44px; --c-prio: 22px; --c-due: 40px; --c-wait: 44px; --c-session: 30px;
+.bce-rwpanel__list { --c-board: 116px; --c-labels: 150px; --c-by: 70px; --c-to: 44px; --c-prio: 22px; --c-due: 40px; --c-wait: 44px; --c-session: 30px;
   --c-active: 32px; --c-drafted: 32px; --c-created: 32px; --c-thread: 32px; --c-version: 26px; }
 @container (max-width: 1060px) { .bce-rwpanel__list { --c-thread: 0px; } .bce-rwpanel [data-col="thread"] { display: none; } }
 @container (max-width: 1020px) { .bce-rwpanel__list { --c-created: 0px; } .bce-rwpanel [data-col="created"] { display: none; } }
 @container (max-width: 960px) { .bce-rwpanel__list { --c-labels: 0px; } .bce-rwpanel [data-col="labels"] { display: none; } }
 @container (max-width: 860px) { .bce-rwpanel__list { --c-by: 0px; } .bce-rwpanel [data-col="by"] { display: none; } }
 @container (max-width: 800px) { .bce-rwpanel__list { --c-to: 0px; } .bce-rwpanel [data-col="to"] { display: none; } }
-@container (max-width: 620px) { .bce-rwpanel__list { --c-session: 0px; --c-due: 0px; --c-wait: 0px; } .bce-rwpanel :is([data-col="session"], [data-col="due"], [data-col="wait"]) { display: none; } }
+@container (max-width: 620px) { .bce-rwpanel__list { --c-session: 0px; --c-due: 0px; --c-wait: 0px; --c-board: 80px; } .bce-rwpanel__sorter[data-sort="project"] { display: none; } .bce-rwpanel :is([data-col="session"], [data-col="due"], [data-col="wait"]) { display: none; } }
 /* v1.35.0: move (header drag) and resize (edge/corner handles) */
 .bce-rwpanel__top { cursor: move; user-select: none; }
 .bce-rwpanel__top :is(button, a) { cursor: pointer; }
@@ -710,7 +710,8 @@ html[data-bce-font] body :not(code, pre, kbd, samp, code *, pre *) {
 .bce-rwpanel__rz[data-rz="ne"] { top: 0; right: 0; cursor: nesw-resize; } .bce-rwpanel__rz[data-rz="sw"] { bottom: 0; left: 0; cursor: nesw-resize; }
 .bce-rwpanel__rz[data-rz="nw"] { top: 0; left: 0; cursor: nwse-resize; } .bce-rwpanel__rz[data-rz="se"] { bottom: 0; right: 0; cursor: nwse-resize; }
 .bce-rwpanel__cols { position: sticky; top: 0; z-index: 1; background: #fff; padding: 6px 6px 4px; border-bottom: 1px solid rgba(0, 0, 0, 0.12); }
-.bce-rwpanel__col { display: flex; flex-wrap: wrap; gap: 0 6px; font: 600 11px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #777; min-width: 0; }
+/* v1.44.0: a header never wraps or spills into its neighbour (Board and Project used to stack) */
+.bce-rwpanel__col { display: flex; flex-wrap: nowrap; overflow: hidden; gap: 0 6px; font: 600 11px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #777; min-width: 0; }
 .bce-rwpanel__col:nth-child(n+9) { justify-content: flex-end; }
 .bce-rwpanel__col:is([data-col="prio"], [data-col="session"]) { justify-content: center; }
 .bce-rwpanel__col[data-col="due"] { justify-content: flex-end; }
@@ -921,3 +922,18 @@ a.bce-rw__sess:hover { background: rgba(0, 0, 0, 0.07); }
 /* the composer while it holds Claude's (unsent) suggestion: same purple as the bar */
 .bce-rw-filled { outline: 2px solid #7c5cd6 !important; outline-offset: 2px; border-radius: 6px; background: rgba(124, 92, 214, 0.07) !important; }
 .bce-dark .bce-rw-filled { background: rgba(196, 178, 255, 0.10) !important; }
+
+/* v1.44.0: the in-page bar shows the draft's details (rwMeta): priority, ask, people, due,
+   wait, where, session, labels, ages, all in one wrapping strip */
+.bce-rw__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 11.5px; color: #555; padding: 2px 0 4px; }
+.bce-rw__mi { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.bce-rw__ml { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: #8a7bc0; }
+.bce-rw__mask { color: #1c1c1c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 520px; }
+.bce-rw__person { display: inline-flex; align-items: center; white-space: nowrap; }
+.bce-rw__meta .bce-rw-av { margin-block: 0; vertical-align: middle; }
+.bce-rw__meta .bce-rw__cell { display: inline-flex; align-items: center; padding: 0; }
+.bce-rw__meta .bce-rw__chips { flex-wrap: wrap; gap: 3px; }
+.bce-rw__meta .bce-rw__chips .bce-rw-chip { padding: 1px 5px; font-size: 10.5px; }
+.bce-rw__mt { color: #888; font-size: 10.5px; }
+.bce-dark .bce-rw__meta { color: #b8b8c8; }
+.bce-dark .bce-rw__mask { color: #e8e8e8; }
