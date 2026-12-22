@@ -1540,8 +1540,10 @@
   });
   chrome.storage.onChanged?.addListener((ch, area) => {
     if (area !== "local" || !ch.bceRwUi || JSON.stringify(ch.bceRwUi.newValue) === JSON.stringify({ ...rwUi, q: undefined })) return;
-    rwTakeUi(ch.bceRwUi.newValue);
-    if (rwLoaded) applyRunway();
+    // open/closed is this tab's own (v1.46.0): followed live, one click made every open
+    // Basecamp tab (127 of them) build the panel at once and froze the one he was in
+    rwTakeUi({ ...ch.bceRwUi.newValue, open: rwUi.open });
+    if (rwLoaded && rwUi.open) applyRunway(); // sort and filters only show in the panel
   });
   function rwSaveUi() {
     if (ctxAlive()) try { chrome.storage.local.set({ bceRwUi: { ...rwUi, q: undefined } }); } catch { /* orphaned */ }
@@ -2081,7 +2083,8 @@
     for (const [u, n] of [["y", 31557600], ["mo", 2629800], ["w", 604800], ["d", 86400], ["h", 3600], ["m", 60]]) if (s >= n) return Math.floor(s / n) + u;
     return "now";
   }
-  const rwStamp = (t) => (t ? new Date(t * 1000).toLocaleString("en-GB", { timeZone: "Asia/Riyadh", dateStyle: "medium", timeStyle: "short" }) + " Riyadh" : "");
+  const rwStampFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Riyadh", dateStyle: "medium", timeStyle: "short" });
+  const rwStamp = (t) => (t ? rwStampFmt.format(new Date(t * 1000)) + " Riyadh" : "");
   const RW_STATES = { waiting: "waiting on you", replied: "you replied since", edited: "edited by you", update: "Claude update waiting" };
   const RW_DIMS = [["state", "state"], ["kind", "kind"], ["project", "project"], ["board", "board"], ["squad", "squad"], ["topic", "topic"],
     ["age", "age"], ["by", "by"], ["to", "to"], ["tag", "tags"]];
