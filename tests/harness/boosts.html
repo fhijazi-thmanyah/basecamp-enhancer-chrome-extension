@@ -6,7 +6,7 @@
      record's native .boosts__new-boost link. Served like runway.html (see scripts/runway-harness.sh). -->
 <main style="width:700px;margin:80px auto">
  <article class="thread-entry recording" id="__recording_333"><div class="formatted_content">comment</div>
-  <div class="boosts"><a class="boosts__new-boost" href="/4149173/buckets/1/boosts/new?boost%5Bboostable_gid%5D=Z2lkOi8vYmMzL1JlY29yZGluZy8zMzM">+</a></div></article>
+  <div class="boosts"><turbo-frame id="boosts_recording_333" class="native-row" style="display:flex;flex-wrap:wrap"><div class="boost">👍 a</div><div class="boost">👍 b</div></turbo-frame><a class="boosts__new-boost" href="/4149173/buckets/1/boosts/new?boost%5Bboostable_gid%5D=Z2lkOi8vYmMzL1JlY29yZGluZy8zMzM">+</a></div></article>
 </main>
 <pre id="out"></pre>
 <script>
@@ -26,6 +26,15 @@ window.addEventListener("load", async () => {
   plus?.click(); await wait(50);
   out("nativeNewBoostClicked", nativeClicks === 1);
   out("noPresetPosted", !window.__log.some((m) => m.type === "boost"));
+  // A like: the reply's frame has none of the page frame's attributes; Turbo keeps the element and swaps its children.
+  const meta = document.createElement("meta"); meta.name = "csrf-token"; meta.content = "t"; document.head.append(meta);
+  const frame = q("#boosts_recording_333");
+  window.fetch = async () => new Response('<turbo-frame id="boosts_recording_333"><div class="boost">👍 a</div><div class="boost">👍 b</div><div class="boost">👍 me</div></turbo-frame>');
+  q(".bce-hoverbar .bce-react-btn:not(.bce-react-custom)").click(); await wait(100);
+  const tops = [...document.querySelectorAll("#boosts_recording_333 .boost")].map((b) => b.getBoundingClientRect().top);
+  out("likeAdded", tops.length === 3);
+  out("likesStayOnOneRow", new Set(tops).size === 1);
+  out("sameFrameElement", q("#boosts_recording_333") === frame);
   out("DONE", true);
 });
 </script></body></html>

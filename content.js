@@ -575,10 +575,11 @@
   // it's left untouched.
   function applyBoostResponse(html) {
     const doc = new DOMParser().parseFromString(html, "text/html");
-    // Refreshed frame(s) first — replace the matching element in place.
+    // Refreshed frame(s) first. Like Turbo, keep the page's own frame element
+    // (its class lays the row out) and swap only its children.
     doc.querySelectorAll("turbo-frame[id]").forEach((frame) => {
       const existing = document.getElementById(frame.id);
-      if (existing) existing.replaceWith(frame);
+      if (existing) existing.replaceChildren(...frame.childNodes);
     });
     // Then any turbo-stream(s) (the new-boost button, etc.).
     doc.querySelectorAll("turbo-stream[action]").forEach(applyTurboStream);
